@@ -1,0 +1,62 @@
+{
+  "manifest_version": 3,
+  "name": "薔薇と茨の新しいタブ",
+  "version": "0.1.0",
+  "description": "google.com のトップページを白とグレーのゴシック調に変え、時計・予定のカウントダウン・ブックマークのボタンを置きます。",
+  "permissions": [
+    "storage",
+    "alarms",
+    "bookmarks",
+    "tabGroups",
+    "favicon"
+  ],
+  "host_permissions": [
+    "https://www.google.com/*",
+    "https://calendar.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.google.com/*"
+      ],
+      "js": [
+        "lib/core.js",
+        "selectors.js",
+        "early.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://www.google.com/*"
+      ],
+      "js": [
+        "fonts/fonts.js",
+        "deco.js",
+        "content.js"
+      ],
+      "run_at": "document_end",
+      "all_frames": false
+    }
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "fonts/*.woff2",
+        "_favicon/*"
+      ],
+      "matches": [
+        "https://www.google.com/*"
+      ]
+    }
+  ]
+}

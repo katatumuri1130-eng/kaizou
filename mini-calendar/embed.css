@@ -1,0 +1,56 @@
+/* 小窓の中の予定リストを読みやすく整える（小窓から開いたときだけ効く）。 */
+html.minical body { background: #f3f4f7 !important; }
+
+/* 上の帯：月の切り替えだけ残して小さくする */
+html.minical header { min-height: 0 !important; height: 36px !important; padding: 0 4px !important; }
+html.minical header button[aria-label*="フィードバック"],
+html.minical header button[aria-label*="feedback" i] { display: none !important; }
+html.minical footer { display: none !important; }
+html.minical main { margin: 0 !important; padding: 0 8px 8px !important; background: transparent !important;
+  border-radius: 0 !important; box-shadow: none !important; }
+html.minical main > div, html.minical main [role="grid"] { background: transparent !important; }
+
+/* 1日ぶんのまとまり */
+html.minical [role="rowgroup"][data-datekey] { margin: 0 0 10px !important; padding: 0 !important; border: 0 !important; }
+html.minical [role="rowgroup"][data-datekey] > [role="row"] { display: block !important; padding: 0 !important; border: 0 !important; }
+
+/* 日付の見出し */
+html.minical [role="rowgroup"] h2 { display: flex !important; align-items: baseline !important; gap: 6px !important;
+  margin: 0 !important; padding: 6px 4px 4px !important; position: sticky; top: 0; z-index: 1; background: #f3f4f7 !important; }
+html.minical [role="rowgroup"] h2 > div:first-child { font: 700 18px/1.2 "Google Sans", system-ui, sans-serif !important;
+  color: #202124 !important; width: auto !important; height: auto !important; min-width: 0 !important;
+  background: none !important; border-radius: 0 !important; margin: 0 !important; padding: 0 !important; }
+html.minical [role="rowgroup"] h2 > div:last-child, html.minical [role="rowgroup"] h2 > div:last-child * {
+  font: 500 12px/1.2 system-ui, sans-serif !important; color: #5f6368 !important; margin: 0 !important; padding: 0 !important; }
+
+/* 予定1件＝カード。左端にカレンダーの色の帯 */
+html.minical [data-eventchip] { position: relative !important; display: flex !important; flex-direction: column !important;
+  gap: 2px !important; margin: 0 0 6px !important; padding: 8px 10px 8px 16px !important; min-height: 0 !important; height: auto !important;
+  background: #fff !important; border: 0 !important; border-radius: 10px !important; overflow: hidden !important;
+  box-shadow: 0 1px 2px rgba(60, 64, 67, .18) !important; cursor: pointer; }
+html.minical [data-eventchip]:hover { background: #f8f9ff !important; }
+html.minical [data-eventchip] > [role="gridcell"] { position: static !important; display: block !important; width: auto !important;
+  min-width: 0 !important; max-width: none !important; margin: 0 !important; padding: 0 !important; flex: none !important; }
+/* 時刻 */
+html.minical [data-eventchip] > [role="gridcell"]:first-child, html.minical [data-eventchip] > [role="gridcell"]:first-child * {
+  font: 500 11px/1.3 system-ui, sans-serif !important; color: #5f6368 !important; letter-spacing: .02em; }
+html.minical [data-eventchip] > [role="gridcell"]:first-child span { display: inline !important; }
+/* 予定名 */
+html.minical [data-eventchip] [role="button"][data-eventid] { font: 600 14px/1.35 system-ui, sans-serif !important; color: #202124 !important;
+  white-space: normal !important; overflow: visible !important; padding: 0 !important; margin: 0 !important; }
+/* 色の点 → 左の帯 */
+html.minical [data-eventchip] > [role="gridcell"]:last-child, html.minical [data-eventchip] > [role="gridcell"]:last-child > div {
+  position: static !important; width: 0 !important; height: 0 !important; }
+html.minical [data-eventchip] [style*="border-color"] { position: absolute !important; left: 0 !important; top: 0 !important; bottom: 0 !important;
+  width: 0 !important; height: auto !important; margin: 0 !important; border-radius: 0 !important;
+  border-style: solid !important; border-width: 0 0 0 5px !important; }
+
+/* 今日の見出しは青に */
+html.minical [role="rowgroup"] h2 > div:first-child[aria-label*="今日"] { color: #1a73e8 !important; }
+
+/* 終日の予定は時刻の欄が空なので「終日」と出す */
+html.minical [data-eventchip] > [role="gridcell"]:first-child span[aria-hidden="true"]:empty::before { content: "終日"; }
+
+/* 上の帯の「○年○月」は小窓に収まる大きさに */
+html.minical header nav button[type="button"], html.minical header nav button[type="button"] * {
+  font-size: 14px !important; line-height: 1.3 !important; }

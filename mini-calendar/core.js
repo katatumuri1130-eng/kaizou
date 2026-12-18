@@ -25,7 +25,8 @@
       showCalendars: '0',
       showTz: '0',
     });
-    return 'https://calendar.google.com/calendar/embed?' + params.toString();
+    // 末尾の #minical は、見た目を整える対象（小窓の中）であることの目印。
+    return 'https://calendar.google.com/calendar/embed?' + params.toString() + '#minical';
   }
 
   function clampPos(pos, size, viewport) {

@@ -10,6 +10,16 @@ const GOOGLE_HTML = `<!doctype html><html><head><title>Google</title></head>
 <body style="margin:0"><div style="height:300px"></div>
 <form><input name="q" style="width:400px"></form></body></html>`;
 
+// 実際の埋め込み表示（予定リスト）の骨組みをまねた模擬ページ。
+const CAL_HTML = `<!doctype html><html><body><header><button aria-label="Google にフィードバックを送信">!</button></header>
+<main><div role="grid"><div role="rowgroup" data-datekey="1"><div role="row">
+<div role="gridcell"><h2><div aria-label="2027年 1月 1日 (金曜日)">1</div><div><div>1月, 金</div></div></h2></div>
+<div role="presentation" data-eventchip="" data-eventid="x">
+<div role="gridcell"><span>終日</span><span aria-hidden="true"></span></div>
+<div role="gridcell"><div role="button" tabindex="0" data-eventid="x">元日</div></div>
+<div role="gridcell"><div><div style="border-color: rgb(121, 134, 203);"></div></div></div>
+</div></div></div></div></main><footer>Google カレンダー</footer></body></html>`;
+
 async function launch() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'minical-'));
   const context = await chromium.launchPersistentContext(dir, {
@@ -25,7 +35,7 @@ async function launch() {
       body: GOOGLE_HTML,
     }));
   await context.route('https://calendar.google.com/**', (route) =>
-    route.fulfill({ contentType: 'text/html', body: '<body>CAL</body>' }));
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: CAL_HTML }));
   const sw = context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker'));
   const extId = new URL(sw.url()).host;
   return {

@@ -14,7 +14,7 @@ test('buildEmbedUrl: 空なら空文字', () => {
 
 test('buildEmbedUrl: 予定リスト形式・日本時間・余計な部品なし', () => {
   assert.equal(buildEmbedUrl(' a@example.com '),
-    'https://calendar.google.com/calendar/embed?src=a%40example.com&mode=AGENDA&ctz=Asia%2FTokyo&showTitle=0&showPrint=0&showTabs=0&showCalendars=0&showTz=0');
+    'https://calendar.google.com/calendar/embed?src=a%40example.com&mode=AGENDA&ctz=Asia%2FTokyo&showTitle=0&showPrint=0&showTabs=0&showCalendars=0&showTz=0#minical');
 });
 
 test('buildEmbedUrl: # や @ を含むIDをエンコードする', () => {

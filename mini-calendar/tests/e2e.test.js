@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { launch, hostInfo, waitHost, until, calFrame, frameWith, spots } = require('./helpers.js');
 
 const ID = 'a@example.com';
-const EMBED = 'https://calendar.google.com/calendar/embed?src=a%40example.com&mode=AGENDA&ctz=Asia%2FTokyo&showTitle=0&showPrint=0&showTabs=0&showCalendars=0&showTz=0';
+const EMBED = 'https://calendar.google.com/calendar/embed?src=a%40example.com&mode=AGENDA&ctz=Asia%2FTokyo&showTitle=0&showPrint=0&showTabs=0&showCalendars=0&showTz=0#minical';
 
 let ext;
 test.before(async () => { ext = await launch(); });
@@ -310,4 +310,28 @@ test('拡張機能を更新した後も、開いていたタブの小窓は操�
   } finally {
     await other.close();
   }
+});
+
+test('小窓の中の予定リストは、カード風に整えて表示する', async () => {
+  await ext.setStorage({ calendarId: ID });
+  const page = await ext.open();
+  await waitHost(page);
+  const frame = await until(() => calFrame(page));
+  await frame.waitForSelector('[data-eventchip]');
+  const look = await until(() => frame.evaluate(() => {
+    const chip = getComputedStyle(document.querySelector('[data-eventchip]'));
+    return document.documentElement.classList.contains('minical') && chip.borderTopLeftRadius === '10px'
+      ? { footer: getComputedStyle(document.querySelector('footer')).display } : null;
+  }));
+  assert.deepEqual(look, { footer: 'none' });
+  await page.close();
+});
+
+test('小窓以外で開いた埋め込みカレンダーの見た目は変えない', async () => {
+  const page = await ext.open(EMBED.replace('#minical', ''));
+  await page.waitForSelector('[data-eventchip]');
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('minical')), false);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('[data-eventchip]')).borderTopLeftRadius), '0px');
+  await page.close();
 });

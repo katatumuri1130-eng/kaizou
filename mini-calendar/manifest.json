@@ -21,5 +21,19 @@
       "run_at": "document_idle",
       "all_frames": false
     }
+  ],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "frame.html"
+      ],
+      "matches": [
+        "https://www.google.com/*"
+      ]
+    }
   ]
 }

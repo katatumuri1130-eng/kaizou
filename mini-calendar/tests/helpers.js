@@ -10,15 +10,20 @@ const GOOGLE_HTML = `<!doctype html><html><head><title>Google</title></head>
 <body style="margin:0"><div style="height:300px"></div>
 <form><input name="q" style="width:400px"></form></body></html>`;
 
-async function launch({ googleHeaders = {} } = {}) {
+async function launch() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'minical-'));
   const context = await chromium.launchPersistentContext(dir, {
     channel: 'chromium',
     viewport: { width: 1000, height: 800 },
     args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
   });
+  // ?csp=1 を付けると、iframe を自サイトだけに制限するページ（CSP あり）を返す。
   await context.route('https://www.google.com/**', (route) =>
-    route.fulfill({ contentType: 'text/html', headers: googleHeaders, body: GOOGLE_HTML }));
+    route.fulfill({
+      contentType: 'text/html',
+      headers: route.request().url().includes('csp=1') ? { 'Content-Security-Policy': "frame-src 'self'" } : {},
+      body: GOOGLE_HTML,
+    }));
   await context.route('https://calendar.google.com/**', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<body>CAL</body>' }));
   const sw = context.serviceWorkers()[0] || (await context.waitForEvent('serviceworker'));
@@ -29,6 +34,7 @@ async function launch({ googleHeaders = {} } = {}) {
     async setStorage(values) {
       await sw.evaluate(async (v) => { await chrome.storage.local.clear(); await chrome.storage.local.set(v); }, values);
     },
+    patchStorage: (values) => sw.evaluate((v) => chrome.storage.local.set(v), values),
     getStorage: () => sw.evaluate(() => chrome.storage.local.get(null)),
     async open(url = TOP) {
       const page = await context.newPage();

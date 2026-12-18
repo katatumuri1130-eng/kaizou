@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { launch, hostInfo, waitHost, until, calFrame, spots } = require('./helpers.js');
+const { launch, hostInfo, waitHost, until, calFrame, frameWith, spots } = require('./helpers.js');
 
 const ID = 'a@example.com';
 const EMBED = 'https://calendar.google.com/calendar/embed?src=a%40example.com&mode=AGENDA&ctz=Asia%2FTokyo&showTitle=0&showPrint=0&showTabs=0&showCalendars=0&showTz=0';
@@ -171,5 +171,101 @@ test('表示オフなら出さない', async () => {
   const page = await ext.open();
   await page.waitForTimeout(300);
   assert.equal(await hostInfo(page), null);
+  await page.close();
+});
+
+test('オプション画面: 変更はその場で保存され、開き直すと復元される', async () => {
+  await ext.setStorage({});
+  const page = await ext.open(`chrome-extension://${ext.extId}/options.html`);
+  assert.equal(await page.inputValue('#calendarId'), '');
+  assert.equal(await page.isChecked('#enabled'), true);
+  assert.equal(await page.inputValue('#opacity'), '90');
+  await page.fill('#calendarId', ' b@example.com ');
+  await page.uncheck('#enabled');
+  await page.fill('#opacity', '50');
+  assert.deepEqual(await until(async () => {
+    const s = await ext.getStorage();
+    return s.opacity === 0.5 && s.calendarId === 'b@example.com' && s.enabled === false ? s : null;
+  }), { calendarId: 'b@example.com', enabled: false, opacity: 0.5 });
+  await page.reload();
+  assert.equal(await page.inputValue('#calendarId'), 'b@example.com');
+  assert.equal(await page.isChecked('#enabled'), false);
+  assert.equal(await page.inputValue('#opacity'), '50');
+  assert.equal(await page.textContent('#opacityValue'), '50%');
+  await page.close();
+});
+
+test('設定の変更は開いているタブにすぐ反映される', async () => {
+  await ext.setStorage({ calendarId: ID });
+  const page = await ext.open();
+  await waitHost(page);
+  await until(() => calFrame(page));
+  await ext.patchStorage({ opacity: 0.5 });
+  assert.ok(await until(async () => (await hostInfo(page)).opacity === '0.5'));
+  await ext.patchStorage({ calendarId: 'c@example.com' });
+  assert.ok(await until(() => calFrame(page)?.url().includes('src=c%40example.com')));
+  await ext.patchStorage({ enabled: false });
+  assert.ok(await until(async () => (await hostInfo(page)) === null));
+  await ext.patchStorage({ enabled: true });
+  assert.ok(await until(() => hostInfo(page)));
+  await page.close();
+});
+
+test('中継ページは渡されたIDの予定リストを埋め込む', async () => {
+  const page = await ext.open(`chrome-extension://${ext.extId}/frame.html?id=a%40example.com`);
+  const frame = await until(() => calFrame(page));
+  assert.equal(frame?.url(), EMBED);
+  await page.close();
+});
+
+// 注: 現在の Chrome では、拡張機能が差し込んだ iframe にページ側の制限（CSP）は掛からない。
+// そのため「小窓の iframe が拒否された」状況は、拒否イベントを小窓に直接送って再現する。
+test('小窓の iframe が拒否されたら、中継ページ経由に切り替わる', async () => {
+  await ext.setStorage({ calendarId: ID });
+  const page = await ext.open();
+  await waitHost(page);
+  await until(() => calFrame(page));
+  await page.evaluate(() => {
+    document.getElementById('mini-calendar-host').dispatchEvent(new SecurityPolicyViolationEvent(
+      'securitypolicyviolation', { blockedURI: 'https://calendar.google.com', bubbles: true, composed: true }));
+  });
+  const relay = await until(() => frameWith(page, `chrome-extension://${ext.extId}/frame.html`));
+  assert.equal(relay?.url(), `chrome-extension://${ext.extId}/frame.html?id=a%40example.com`);
+  const inner = await until(() => calFrame(page));
+  assert.equal(inner?.url(), EMBED);
+  assert.equal(inner.parentFrame(), relay);
+  await page.close();
+});
+
+test('制限のあるページでも直接埋め込め、ページ自身の拒否では切り替わらない', async () => {
+  await ext.setStorage({ calendarId: ID });
+  const page = await ext.open('https://www.google.com/?csp=1');
+  await waitHost(page);
+  await until(() => calFrame(page));
+  const blocked = page.evaluate(() => new Promise((resolve) => {
+    document.addEventListener('securitypolicyviolation', () => resolve(true), { once: true });
+    const f = document.createElement('iframe');
+    f.src = 'https://calendar.google.com/page-own';
+    document.body.append(f);
+  }));
+  assert.equal(await blocked, true, 'ページ自身の iframe は拒否される');
+  await page.waitForTimeout(300);
+  assert.equal(frameWith(page, 'chrome-extension://'), undefined);
+  assert.equal(calFrame(page)?.url(), EMBED);
+  await page.close();
+});
+
+test('未設定の小窓の「設定を開く」でオプション画面が開く', async () => {
+  await ext.setStorage({});
+  const page = await ext.open();
+  const h = await waitHost(page);
+  const opened = ext.context.waitForEvent('page', { timeout: 5000 });
+  // 案内文を押してから Tab で「設定を開く」ボタンに移り、Enter で押す。
+  await page.mouse.click(h.left + h.width / 2, h.top + 60);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  const options = await opened;
+  await options.waitForURL(`chrome-extension://${ext.extId}/options.html`);
+  await options.close();
   await page.close();
 });

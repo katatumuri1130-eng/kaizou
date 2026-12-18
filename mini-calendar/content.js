@@ -208,6 +208,13 @@
     collapseBtn.addEventListener('click', () => setCollapsed(true));
     closeBtn.addEventListener('click', () => { closed = true; unmount(); });
     optionsBtn.addEventListener('click', () => chrome.runtime.sendMessage({ type: 'open-options' }).catch(() => {}));
+    // 小窓の iframe がページ側の制限（CSP）で拒否されたら、拡張機能内のページ経由に切り替える。
+    // host で受けるのは小窓の中で起きた拒否だけ（ページ自身の iframe の拒否は届かない）。
+    host.addEventListener('securitypolicyviolation', (e) => {
+      if (viaExtension || !String(e.blockedURI).startsWith('https://calendar.google.com')) return;
+      viaExtension = true;
+      loadCalendar();
+    });
     makeDraggable(handle);
     makeDraggable(iconBtn, () => setCollapsed(false));
     iconBtn.addEventListener('keydown', (e) => {
@@ -230,13 +237,6 @@
   }
 
   window.addEventListener('resize', () => { if (ui) place(); });
-
-  // google.com 側の制限（CSP）で直接埋め込めなかったら、拡張機能内のページ経由に切り替える。
-  document.addEventListener('securitypolicyviolation', (e) => {
-    if (viaExtension || !String(e.blockedURI).startsWith('https://calendar.google.com')) return;
-    viaExtension = true;
-    loadCalendar();
-  });
 
   // オプション画面での変更を、開いているタブにもすぐ反映する。
   chrome.storage.onChanged.addListener((changes, area) => {

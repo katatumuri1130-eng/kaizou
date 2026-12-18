@@ -125,3 +125,25 @@ test('needsRefresh: 前回取得から5分以上たっていれば取り直す',
   assert.equal(core.needsRefresh(now - 5 * 60000, now), true);
   assert.equal(core.needsRefresh(now - 4 * 60000, now), false);
 });
+
+test('cacheCoversToday: キャッシュは取得した日とその翌日ぶんだけ有効', () => {
+  const fetched = at('2026-12-18T23:50:00+09:00');
+  assert.equal(core.cacheCoversToday(fetched, at('2026-12-18T23:55:00+09:00')), true);
+  assert.equal(core.cacheCoversToday(fetched, at('2026-12-19T23:59:00+09:00')), true);
+  assert.equal(core.cacheCoversToday(fetched, at('2026-12-20T00:00:00+09:00')), false, '2日後は「おわり」と出さず何も出さない');
+  assert.equal(core.cacheCoversToday(0, at('2026-12-18T12:00:00+09:00')), false);
+});
+
+test('装飾の座標変換: 検索窓が縦に伸びても、花や枝の大きさは変えずに上下のふちへ寄せる', () => {
+  const { mapper } = require('../deco.js');
+  const one = mapper(360, 44, 1);
+  assert.deepEqual([one.x(140), one.x(500), one.x(320), one.y(92), one.y(136), one.y(72)], [0, 360, 180, 0, 44, -20]);
+  const wide = mapper(584, 52, 52 / 44);
+  assert.equal(wide.x(500), 584);
+  assert.equal(Math.round(wide.x(118)), -26, '窓の外側は幅ではなく大きさに比例');
+  const tall = mapper(584, 104, 52 / 44);
+  assert.equal(tall.y(92), 0);
+  assert.equal(tall.y(136), 104);
+  assert.equal(Math.round(tall.y(72)), Math.round(-20 * 52 / 44), '上の枝は上のふちから同じ距離');
+  assert.equal(Math.round(tall.y(156) - 104), Math.round(20 * 52 / 44), '下の枝は下のふちから同じ距離');
+});

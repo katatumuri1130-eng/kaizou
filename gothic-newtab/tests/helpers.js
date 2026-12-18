@@ -20,7 +20,11 @@ async function launch({ reducedMotion = 'no-preference' } = {}) {
   });
   await context.route('https://www.google.com/**', (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/' || url.pathname === '/webhp') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: FIXTURE });
+    // ?nobox=1 … Google が検索窓の作りを変えて、指定（セレクタ）が効かなくなった状況をまねる。
+    if (url.pathname === '/' || url.pathname === '/webhp') {
+      const body = url.searchParams.has('nobox') ? FIXTURE.replaceAll('RNNXgb', 'Renamed') : FIXTURE;
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body });
+    }
     return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<title>results</title><body>RESULTS ${url.search}</body>` });
   });
   for (const host of ['example.com', 'meet.google.com']) {

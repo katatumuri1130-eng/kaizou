@@ -150,3 +150,12 @@ test('名前のない予定は「（タイトルなし）」', () => {
 test('iCal として読めない内容はエラーにする', () => {
   assert.throws(() => read('<html>ログインしてください</html>'));
 });
+
+test('終日の繰り返し予定は展開せずに飛ばす（古い予定が多くても遅くならない）', () => {
+  const many = [];
+  for (let i = 0; i < 200; i++) many.push(vevent([`UID:d${i}`, 'SUMMARY:記念日', 'DTSTART;VALUE=DATE:20100101', 'DTEND;VALUE=DATE:20100102', 'RRULE:FREQ=DAILY']));
+  const started = Date.now();
+  const list = read(cal(...many, vevent(['UID:t', 'SUMMARY:面談', 'DTSTART;TZID=Asia/Tokyo:20261218T140000', 'DTEND;TZID=Asia/Tokyo:20261218T150000'])));
+  assert.deepEqual(titles(list), ['面談']);
+  assert.ok(Date.now() - started < 2000, `${Date.now() - started}ms`);
+});

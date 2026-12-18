@@ -97,9 +97,18 @@
     return !fetchedAt || nowMs - fetchedAt >= REFRESH_AFTER_MS;
   }
 
+  /** 取得した予定は「取得した日の0時から2日ぶん」。その範囲に今が入っているか。 */
+  function cacheCoversToday(fetchedAt, nowMs) {
+    if (!fetchedAt) return false;
+    const limit = new Date(fetchedAt);
+    limit.setHours(0, 0, 0, 0);
+    limit.setDate(limit.getDate() + 2);
+    return nowMs < limit.getTime();
+  }
+
   const api = {
     DEFAULT_SETTINGS, isTargetPage, formatTime, formatDate, msToNextMinute, remainingLabel,
-    pickCountdown, countdownText, parseCommand, filterCandidates, isIcalUrl, needsRefresh,
+    pickCountdown, countdownText, parseCommand, filterCandidates, isIcalUrl, needsRefresh, cacheCoversToday,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RGCore = api;

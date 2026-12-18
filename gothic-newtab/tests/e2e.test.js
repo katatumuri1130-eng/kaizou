@@ -68,7 +68,7 @@ test('上から 時計・日付・カウントダウン・検索窓・ボタン 
     const folder = await chrome.bookmarks.create({ parentId: bar.id, title: '新しいタブ' });
     await chrome.bookmarks.create({ parentId: folder.id, title: 'Example', url: 'https://example.com/a' });
   });
-  const page = await openTop({ icalUrl: ICAL_URL, calendar: calendarWith(eventIn('週次定例', 26.5)) });
+  const page = await openTop({ icalUrl: ICAL_URL, icalSet: true, calendar: calendarWith(eventIn('週次定例', 26.5)) });
   await page.waitForSelector(R + '.buttons a');
   const [clock, date, cd, search, buttons] = await Promise.all(['.clock', '.date', '.countdown'].map((s) => box(page, R + s)).concat([box(page, '.RNNXgb'), box(page, R + '.buttons')]));
   assert.ok(clock.y + clock.height <= date.y + 1, '時計の下に日付');
@@ -84,7 +84,7 @@ test('上から 時計・日付・カウントダウン・検索窓・ボタン 
 // ---- 【6】カウントダウン ----
 
 test('次の予定までの残り時間と予定名を出す（「次の予定まで」はグレー、残りは白）', async () => {
-  const page = await openTop({ icalUrl: ICAL_URL, calendar: calendarWith(eventIn('週次定例', 26.5), eventIn('あとの予定', 120)) });
+  const page = await openTop({ icalUrl: ICAL_URL, icalSet: true, calendar: calendarWith(eventIn('週次定例', 26.5), eventIn('あとの予定', 120)) });
   assert.equal(await text(page, R + '.countdown .lead'), '次の予定まで');
   assert.equal(await text(page, R + '.countdown .main'), '27分　週次定例');
   assert.equal(await cssOf(page, R + '.countdown .lead', 'color'), 'rgb(179, 179, 179)');
@@ -94,7 +94,7 @@ test('次の予定までの残り時間と予定名を出す（「次の予定�
 });
 
 test('残り10分を切ったら、真っ白の文字と茨の線で目立たせる', async () => {
-  const page = await openTop({ animate: true, icalUrl: ICAL_URL, calendar: calendarWith(eventIn('面談', 4.5)) });
+  const page = await openTop({ animate: true, icalUrl: ICAL_URL, icalSet: true, calendar: calendarWith(eventIn('面談', 4.5)) });
   await page.waitForSelector(R + '.countdown.urgent');
   assert.equal(await text(page, R + '.countdown .main'), '5分　面談');
   assert.equal(await cssOf(page, R + '.countdown .main', 'color'), 'rgb(255, 255, 255)');
@@ -104,20 +104,20 @@ test('残り10分を切ったら、真っ白の文字と茨の線で目立たせ
 });
 
 test('開始中の予定は「開始中：」で出す', async () => {
-  const page = await openTop({ icalUrl: ICAL_URL, calendar: calendarWith(eventIn('週次定例', -5), eventIn('あとの予定', 20)) });
+  const page = await openTop({ icalUrl: ICAL_URL, icalSet: true, calendar: calendarWith(eventIn('週次定例', -5), eventIn('あとの予定', 20)) });
   assert.equal(await text(page, R + '.countdown .main'), '開始中：週次定例');
   await page.close();
 });
 
 test('今日の残りの予定がなければ「今日の予定はおわり」', async () => {
-  const page = await openTop({ icalUrl: ICAL_URL, calendar: calendarWith() });
+  const page = await openTop({ icalUrl: ICAL_URL, icalSet: true, calendar: calendarWith() });
   assert.equal((await text(page, R + '.countdown')).trim(), '今日の予定はおわり');
   await page.close();
 });
 
 test('分が変わると表示が更新され、開始時刻になったら「開始中」に切り替わる', { timeout: 90000 }, async () => {
   const nextMinute = Math.ceil((Date.now() + 5000) / MIN) * MIN;
-  const page = await openTop({ icalUrl: ICAL_URL, calendar: calendarWith({ title: '切替テスト', start: nextMinute, end: nextMinute + 30 * MIN, meet: '' }) });
+  const page = await openTop({ icalUrl: ICAL_URL, icalSet: true, calendar: calendarWith({ title: '切替テスト', start: nextMinute, end: nextMinute + 30 * MIN, meet: '' }) });
   assert.match(await text(page, R + '.countdown .main'), /^(まもなく|1分|2分)　切替テスト$/);
   assert.ok(await until(async () => (await text(page, R + '.countdown .main')) === '開始中：切替テスト', 70000), '開始時刻で切り替わる');
   assert.equal(await text(page, R + '.clock'), core.formatTime(new Date()));
@@ -125,7 +125,7 @@ test('分が変わると表示が更新され、開始時刻になったら「�
 });
 
 test('Meetのリンクがある予定は、クリックでMeetを新しいタブで開く', async () => {
-  const page = await openTop({ icalUrl: ICAL_URL, calendar: calendarWith(eventIn('週次定例', 20, { meet: 'https://meet.google.com/abc-defg-hij' })) });
+  const page = await openTop({ icalUrl: ICAL_URL, icalSet: true, calendar: calendarWith(eventIn('週次定例', 20, { meet: 'https://meet.google.com/abc-defg-hij' })) });
   const opened = ext.context.waitForEvent('page', { timeout: 5000 });
   await page.click(R + '.countdown');
   const meet = await opened;
@@ -136,7 +136,7 @@ test('Meetのリンクがある予定は、クリックでMeetを新しいタブ
 });
 
 test('Meetのリンクがない予定は、クリックしても何もしない', async () => {
-  const page = await openTop({ icalUrl: ICAL_URL, calendar: calendarWith(eventIn('週次定例', 20)) });
+  const page = await openTop({ icalUrl: ICAL_URL, icalSet: true, calendar: calendarWith(eventIn('週次定例', 20)) });
   const pages = ext.context.pages().length;
   await page.click(R + '.countdown');
   await page.waitForTimeout(400);
@@ -157,13 +157,13 @@ test('iCal URLが未設定なら案内を出し、クリックでオプション
 });
 
 test('取得に失敗していてキャッシュもないときは、カウントダウンに何も出さない', async () => {
-  const page = await openTop({ icalUrl: ICAL_URL, calendar: { events: [], fetchedAt: 0, checkedAt: Date.now(), error: 'network' } });
+  const page = await openTop({ icalUrl: ICAL_URL, icalSet: true, calendar: { events: [], fetchedAt: 0, checkedAt: Date.now(), error: 'network' } });
   assert.equal((await text(page, R + '.countdown')).trim(), '');
   await page.close();
 });
 
 test('取得に失敗していても、キャッシュがあればそれで表示を続ける', async () => {
-  const page = await openTop({ icalUrl: ICAL_URL, calendar: { ...calendarWith(eventIn('週次定例', 26.5)), error: 'network' } });
+  const page = await openTop({ icalUrl: ICAL_URL, icalSet: true, calendar: { ...calendarWith(eventIn('週次定例', 26.5)), error: 'network' } });
   assert.equal(await text(page, R + '.countdown .main'), '27分　週次定例');
   await page.close();
 });
@@ -179,7 +179,7 @@ const stubFetch = (body, status = 200) => ext.evalSW(([b, st]) => { self.__calls
 test('新しいタブを開いたとき、前回取得から5分以上たっていれば取り直して画面に反映する', async () => {
   const now = Date.now();
   await stubFetch(ICS(utcStamp(now + 20 * MIN), utcStamp(now + 50 * MIN)));
-  await ext.reset({ animate: false, icalUrl: ICAL_URL, calendar: { ...calendarWith(eventIn('古い予定', 60)), checkedAt: now - 6 * MIN, fetchedAt: now - 6 * MIN } });
+  await ext.reset({ animate: false, icalUrl: ICAL_URL, icalSet: true, calendar: { ...calendarWith(eventIn('古い予定', 60)), checkedAt: now - 6 * MIN, fetchedAt: now - 6 * MIN } });
   const page = await ext.open();
   await page.waitForSelector(R + '.clock');
   assert.ok(await until(async () => /取得した予定$/.test(await text(page, R + '.countdown .main'))), '取り直した予定に切り替わる');
@@ -193,7 +193,7 @@ test('新しいタブを開いたとき、前回取得から5分以上たって�
 
 test('前回取得から5分たっていなければ取り直さない', async () => {
   await stubFetch('', 500);
-  await ext.reset({ animate: false, icalUrl: ICAL_URL, calendar: calendarWith(eventIn('週次定例', 26.5)) });
+  await ext.reset({ animate: false, icalUrl: ICAL_URL, icalSet: true, calendar: calendarWith(eventIn('週次定例', 26.5)) });
   const page = await ext.open();
   await page.waitForSelector(R + '.countdown .main');
   await page.waitForTimeout(500);
@@ -204,7 +204,7 @@ test('前回取得から5分たっていなければ取り直さない', async (
 test('取得に失敗したらエラーを記録し、前の予定は残す。記録にURLは含めない', async () => {
   const now = Date.now();
   await stubFetch('forbidden', 403);
-  await ext.reset({ animate: false, icalUrl: ICAL_URL, calendar: { ...calendarWith(eventIn('前の予定', 26.5)), checkedAt: now - 6 * MIN, fetchedAt: now - 6 * MIN } });
+  await ext.reset({ animate: false, icalUrl: ICAL_URL, icalSet: true, calendar: { ...calendarWith(eventIn('前の予定', 26.5)), checkedAt: now - 6 * MIN, fetchedAt: now - 6 * MIN } });
   const page = await ext.open();
   const calendar = await until(async () => { const c = (await ext.get()).calendar; return c.error ? c : null; });
   assert.equal(calendar.error, 'http');
@@ -217,7 +217,7 @@ test('取得に失敗したらエラーを記録し、前の予定は残す。�
 
 test('iCal として読めない応答はエラーにする', async () => {
   await stubFetch('<html>login</html>');
-  await ext.reset({ animate: false, icalUrl: ICAL_URL });
+  await ext.reset({ animate: false, icalUrl: ICAL_URL, icalSet: true });
   const page = await ext.open();
   const calendar = await until(async () => (await ext.get()).calendar);
   assert.equal(calendar.error, 'parse');
@@ -267,7 +267,7 @@ test('薔薇と茨の装飾が検索窓を囲み、操作を邪魔しない。�
   await page.addStyleTag({ content: '.A8SBwf { width: 420px !important; }' });
   assert.ok(await until(async () => {
     const s = await box(page, '.RNNXgb'); const d = await page.locator(R + 'svg.deco .vine.main').first().boundingBox();
-    return Math.abs(s.width - 420) < 3 && d.x < s.x && d.x + d.width > s.x + s.width && d.width < s.width + 80;
+    return Boolean(d) && Math.abs(s.width - 420) < 3 && d.x < s.x && d.x + d.width > s.x + s.width && d.width < s.width + 80;
   }, 10000), '検索窓の幅に合わせて作り直す');
   await page.close();
 });
@@ -291,7 +291,7 @@ test('開いたとき、枝が伸びてから薔薇が開く。オフにする�
 test('OSの「視差効果を減らす」がオンなら動きなし', async () => {
   const calm = await launch({ reducedMotion: 'reduce' });
   try {
-    await calm.reset({ animate: true, icalUrl: ICAL_URL, calendar: calendarWith(eventIn('面談', 4.5)) });
+    await calm.reset({ animate: true, icalUrl: ICAL_URL, icalSet: true, calendar: calendarWith(eventIn('面談', 4.5)) });
     const page = await calm.open();
     await page.waitForSelector(R + 'svg.deco');
     await page.waitForSelector(R + '.countdown.urgent');
@@ -453,7 +453,7 @@ test('x：開いているグループを候補に出し、選んだグループ�
   await page.close();
 });
 
-test('コマンドの候補は↑↓で選び、Escで閉じる。候補がなければEnterで何も起きない', async () => {
+test('コマンドの候補は↑↓で選び、Escで閉じる', async () => {
   await seedBookmarks(); await closeGroups();
   const page = await openTop();
   await page.click('textarea[name=q]');
@@ -469,15 +469,6 @@ test('コマンドの候補は↑↓で選び、Escで閉じる。候補がな�
   assert.equal(await selected(), '営業');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator(R + '.palette').isVisible(), false);
-
-  await page.fill('textarea[name=q]', '');
-  await page.keyboard.type('g ないもの');
-  await page.waitForSelector(R + '.palette .none');
-  await page.keyboard.press('Enter');
-  await page.waitForTimeout(300);
-  assert.equal(page.url(), 'https://www.google.com/');
-  assert.equal((await groups()).length, 0);
-  assert.equal(await page.evaluate(() => window.__enter || 0), 0, 'Google側にEnterを渡さない');
 
   await page.fill('textarea[name=q]', '');
   await page.keyboard.type('google maps');
@@ -501,7 +492,7 @@ test('オプション画面：各項目を保存・復元し、最終取得時�
   await page.fill('#email', 'Me@Example.com ');
   await page.fill('#folderName', 'スタート');
   await page.uncheck('#animate');
-  const saved = await until(async () => { const s = await ext.get(); return s.animate === false && s.folderName === 'スタート' && s.email === 'me@example.com' && s.icalUrl === ICAL_URL ? s : null; });
+  const saved = await until(async () => { const s = await ext.get(); return s.animate === false && s.folderName === 'スタート' && s.email === 'me@example.com' && s.icalUrl === ICAL_URL && s.icalSet === true ? s : null; });
   assert.ok(saved, '保存される');
   await page.click('#showUrl');
   assert.equal(await page.getAttribute('#icalUrl', 'type'), 'text');
@@ -520,5 +511,136 @@ test('オプション画面：Googleカレンダーの非公開URLでなけれ�
   await page.fill('#icalUrl', 'https://example.com/x.ics');
   assert.ok(await until(() => page.locator('#urlHint').isVisible()));
   assert.equal((await ext.get()).icalUrl || '', '', '正しくないURLは保存しない');
+  await page.close();
+});
+
+// ---- レビューで見つかった点 ----
+
+test('「g 」「x 」で始まっても、当てはまる候補がなければ普通のGoogle検索になる', async () => {
+  await seedBookmarks(); await closeGroups();
+  const page = await openTop();
+  await page.click('textarea[name=q]');
+  await page.keyboard.type('g suite pricing');
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator(R + '.palette').isVisible(), false);
+  assert.equal(await visible(page, '.UUbT9'), true, 'Googleの候補を出す');
+  await page.keyboard.press('Enter');
+  await page.waitForURL('https://www.google.com/search?q=g+suite+pricing');
+  assert.equal((await groups()).length, 0);
+  await page.close();
+});
+
+test('検索窓から離れたらコマンドの候補を閉じる。候補は左クリックだけで実行する', async () => {
+  await seedBookmarks(); await closeGroups();
+  const page = await openTop();
+  await page.click('textarea[name=q]');
+  await page.keyboard.type('g ');
+  await page.waitForSelector(R + '.palette .item');
+  await page.locator(R + '.palette .item').first().click({ button: 'right' });
+  await page.waitForTimeout(300);
+  assert.equal((await groups()).length, 0, '右クリックでは実行しない');
+  assert.equal(await page.locator(R + '.palette').isVisible(), true, '候補は出たまま');
+  await page.mouse.click(30, 700);
+  assert.ok(await until(async () => !(await page.locator(R + '.palette').isVisible())));
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('rg-cmd')), false);
+  await page.close();
+});
+
+test('http(s) 以外のブックマーク（javascript: など）はボタンにしない', async () => {
+  await seedBookmarks();
+  await ext.evalSW(async () => {
+    const [folder] = await chrome.bookmarks.search({ title: '新しいタブ' });
+    await chrome.bookmarks.create({ parentId: folder.id, title: 'ブックマークレット', url: 'javascript:alert(1)' });
+    await chrome.bookmarks.create({ parentId: folder.id, title: '最後', url: 'https://example.com/last' });
+  });
+  const page = await openTop();
+  await page.waitForSelector(R + '.buttons .site[href="https://example.com/last"]');
+  const hrefs = await page.locator(R + '.buttons .site').evaluateAll((els) => els.map((e) => e.getAttribute('href')));
+  assert.deepEqual(hrefs, ['https://example.com/a', 'https://example.com/b', 'https://example.com/last']);
+  await page.close();
+});
+
+test('検索窓が見つからない（Googleの作りが変わった）ときは、何も変えずに元のページのままにする', async () => {
+  await ext.reset({ animate: false });
+  const page = await ext.open('https://www.google.com/?nobox=1');
+  assert.ok(await until(() => page.evaluate(() => !document.documentElement.classList.contains('rg-on')), 8000), '見た目の変更を外す');
+  assert.equal(await page.locator('#rg-root').count(), 0);
+  assert.equal(await visible(page, 'svg[aria-label="Google"]'), true, 'Googleロゴは見えたまま');
+  assert.equal(await visible(page, '.FPdoLc'), true);
+  await page.close();
+});
+
+test('検索窓の位置だけが動いたときも、時計や装飾がついていく', async () => {
+  const page = await openTop();
+  const before = await box(page, R + '.clock');
+  await page.evaluate(() => { const bar = document.createElement('div'); bar.style.height = '60px'; document.body.prepend(bar); document.querySelector('[role=contentinfo]').remove(); });
+  const search = await box(page, '.RNNXgb');
+  assert.ok(await until(async () => {
+    const clock = await box(page, R + '.clock'); const vine = await page.locator(R + 'svg.deco .vine.main').first().boundingBox();
+    return Boolean(vine) && Math.abs(clock.y - before.y - 60) < 2 && vine.y < search.y && vine.y > search.y - 40;
+  }), '60px 下がった検索窓に合わせ直す');
+  await page.close();
+});
+
+test('検索窓が縦に伸びても、装飾の大きさや時計の位置は変わらない', async () => {
+  const page = await openTop();
+  const rose = () => page.locator(R + 'svg.deco .rose').last().boundingBox();
+  const [r0, c0, s0] = [await rose(), await box(page, R + '.clock'), await box(page, '.RNNXgb')];
+  await page.addStyleTag({ content: '.RNNXgb { height: 100px !important; }' });
+  await until(async () => (await box(page, R + '.buttons')) || true, 100);
+  const moved = await until(async () => { const v = await page.locator(R + 'svg.deco .vine.main').nth(1).boundingBox(); return v && v.y + v.height > s0.y + 100 ? v : null; });
+  assert.ok(moved, '下の枝は伸びた窓の下のふちへ移る');
+  const [r1, c1] = [await rose(), await box(page, R + '.clock')];
+  assert.ok(Math.abs(r1.width - r0.width) < 1, '薔薇の大きさは同じ');
+  assert.ok(Math.abs(c1.y - c0.y) < 1, '時計は動かない');
+  await page.close();
+});
+
+test('設定を変えている最中の取得結果は捨てて、新しい設定で取り直す', async () => {
+  const now = Date.now();
+  const URL_B = ICAL_URL.replace('0123456789abcdef', 'bbbbbbbbbbbbbbbb');
+  await ext.reset({ animate: false, icalUrl: ICAL_URL, icalSet: true });
+  await ext.evalSW(([a, b, start, end]) => {
+    const ics = (title) => ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:1', 'SUMMARY:' + title, 'DTSTART:' + start, 'DTEND:' + end, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    self.__calls = [];
+    self.fetch = async (url) => {
+      self.__calls.push(String(url) === a ? 'A' : 'B');
+      if (String(url) === a) { await chrome.storage.local.set({ icalUrl: b }); return new Response(ics('古いURLの予定')); }
+      return new Response(ics('新しいURLの予定'));
+    };
+  }, [ICAL_URL, URL_B, utcStamp(now + 20 * MIN), utcStamp(now + 50 * MIN)]);
+  const page = await ext.open();
+  const calendar = await until(async () => { const c = (await ext.get()).calendar; return c && c.fetchedAt ? c : null; });
+  assert.deepEqual(await ext.evalSW(() => self.__calls), ['A', 'B']);
+  assert.equal(calendar.events[0].title, '新しいURLの予定');
+  await page.close();
+});
+
+test('iCal のURLは、google.com のページ側（コンテンツスクリプト）には渡さない', async () => {
+  const page = await openTop({ icalUrl: ICAL_URL, icalSet: true, calendar: calendarWith(eventIn('週次定例', 26.5)) });
+  assert.equal(await text(page, R + '.countdown .main'), '27分　週次定例');
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'content.js'), 'utf8');
+  assert.equal(/icalUrl/.test(src), false, 'content.js は icalUrl を読まない');
+  assert.equal(/storage\.local\.get\(null\)/.test(src), false, 'すべての保存値をまとめて読まない');
+  await page.close();
+});
+
+test('2日以上取得できていないときは、古い予定で「おわり」と出さず、何も出さない', async () => {
+  const old = Date.now() - 3 * 24 * 60 * MIN;
+  const page = await openTop({ icalUrl: ICAL_URL, icalSet: true, calendar: { events: [], fetchedAt: old, checkedAt: Date.now(), error: 'network' } });
+  assert.equal((await text(page, R + '.countdown')).trim(), '');
+  await page.close();
+});
+
+test('カウントダウンはキーボードでも押せる', async () => {
+  const page = await openTop({});
+  assert.equal(await page.getAttribute(R + '.countdown', 'role'), 'button');
+  assert.equal(await page.getAttribute(R + '.countdown', 'tabindex'), '0');
+  const opened = ext.context.waitForEvent('page', { timeout: 5000 });
+  await page.focus(R + '.countdown');
+  await page.keyboard.press('Enter');
+  const options = await opened;
+  await options.waitForURL(`chrome-extension://${ext.extId}/options.html`);
+  await options.close();
   await page.close();
 });

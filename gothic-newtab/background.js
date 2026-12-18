@@ -16,17 +16,28 @@ function refreshCalendar() {
 }
 
 async function doRefresh() {
-  const { icalUrl = '', email = '', calendar } = await chrome.storage.local.get(['icalUrl', 'email', 'calendar']);
-  const previous = { ...EMPTY_CALENDAR, ...(calendar || {}) };
-  const now = Date.now();
-  if (!icalUrl) return previous;
+  // 取得している間に設定（URL・メール）が変わったら、その結果は捨てて新しい設定で取り直す。
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { icalUrl = '', email = '', calendar } = await chrome.storage.local.get(['icalUrl', 'email', 'calendar']);
+    const previous = { ...EMPTY_CALENDAR, ...(calendar || {}) };
+    if (!icalUrl) return previous;
+    const next = await fetchCalendar(icalUrl, email, previous);
+    const latest = await chrome.storage.local.get(['icalUrl', 'email']);
+    if ((latest.icalUrl || '') !== icalUrl || (latest.email || '') !== email) continue;
+    await chrome.storage.local.set({ calendar: next });
+    return next;
+  }
+  return null;
+}
 
+async function fetchCalendar(icalUrl, email, previous) {
+  const now = Date.now();
   let next;
   try {
     if (!core.isIcalUrl(icalUrl)) throw new Error('bad-url');
     let response;
     try {
-      response = await fetch(icalUrl, { cache: 'no-store', credentials: 'omit' });
+      response = await fetch(icalUrl, { cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(20000) });
     } catch (_) {
       throw new Error('network');
     }
@@ -43,7 +54,6 @@ async function doRefresh() {
     const code = ['bad-url', 'network', 'http', 'parse'].includes(error.message) ? error.message : 'unknown';
     next = { ...previous, checkedAt: now, error: code };
   }
-  await chrome.storage.local.set({ calendar: next });
   return next;
 }
 
@@ -71,6 +81,7 @@ async function readBookmarks(folderName) {
   const order = [];
   for (const child of await chrome.bookmarks.getChildren(folder.id)) {
     if (child.url) {
+      if (!/^https?:/i.test(child.url)) continue; // javascript: などはボタンにしない
       const site = { title: child.title || child.url, url: child.url };
       sites.push(site);
       order.push(site);
@@ -85,7 +96,11 @@ async function readBookmarks(folderName) {
 }
 
 // ブックマークが変わったら、開いている画面に知らせる（画面は storage の変化を見て読み直す）。
-const bumpBookmarks = () => chrome.storage.local.set({ bookmarksRev: Date.now() });
+let bumpTimer = 0;
+const bumpBookmarks = () => {
+  clearTimeout(bumpTimer);
+  bumpTimer = setTimeout(() => chrome.storage.local.set({ bookmarksRev: Date.now() }), 300);
+};
 for (const event of ['onCreated', 'onRemoved', 'onChanged', 'onMoved', 'onChildrenReordered', 'onImportEnded']) {
   chrome.bookmarks[event].addListener(bumpBookmarks);
 }
@@ -97,9 +112,18 @@ async function focusGroup(group) {
   if (tabs[0]) await chrome.tabs.update(tabs[0].id, { active: true });
 }
 
-async function openGroup(title, folderName, windowId) {
+// 同じグループを続けて2回頼まれても、二重には開かない。
+const opening = new Map();
+function openGroup(title, folderName, windowId) {
+  const key = windowId + '\n' + title;
+  if (!opening.has(key)) opening.set(key, doOpenGroup(title, folderName, windowId).finally(() => opening.delete(key)));
+  return opening.get(key);
+}
+
+async function doOpenGroup(title, folderName, windowId) {
   try {
-    const [existing] = await chrome.tabGroups.query({ windowId, title });
+    // query の title は「パターン」として扱われるので、同じ名前かどうかは自分で確かめる。
+    const existing = (await chrome.tabGroups.query({ windowId })).find((g) => g.title === title);
     if (existing) {
       await focusGroup(existing);
       return { ok: true, created: false };
@@ -125,6 +149,7 @@ async function listGroups(windowId) {
 }
 
 async function closeGroup(id) {
+  if (!(id >= 0)) return { ok: false };
   try {
     const tabs = await chrome.tabs.query({ groupId: id });
     await chrome.tabs.remove(tabs.map((t) => t.id));

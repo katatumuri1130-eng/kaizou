@@ -79,7 +79,7 @@ export function readEvents(icsText, { now, email = '' }) {
   for (const vevent of masters) {
     const uid = String(vevent.getFirstPropertyValue('uid'));
     const event = new ICAL.Event(vevent, { exceptions: exceptions.get(uid) || [] });
-    if (!event.startDate) continue;
+    if (!event.startDate || event.startDate.isDate) continue; // 終日の予定は展開する前に飛ばす
     if (!event.isRecurring()) {
       add(vevent, event.startDate, event.endDate);
       continue;

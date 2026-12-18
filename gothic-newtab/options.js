@@ -13,6 +13,8 @@
   const stored = await chrome.storage.local.get(null);
   const settings = { ...core.DEFAULT_SETTINGS, ...stored };
   $('icalUrl').value = settings.icalUrl;
+  // 画面（google.com 側）には URL そのものを渡さず、「設定済みかどうか」だけを伝える。
+  if (Boolean(settings.icalUrl) !== (stored.icalSet === true)) chrome.storage.local.set({ icalSet: Boolean(settings.icalUrl) });
   $('email').value = settings.email;
   $('folderName').value = settings.folderName;
   $('animate').checked = settings.animate !== false;
@@ -48,7 +50,7 @@
     const ok = url === '' || core.isIcalUrl(url);
     $('urlHint').hidden = ok;
     if (!ok) return;
-    await save(url ? { icalUrl: url } : { icalUrl: '', calendar: null });
+    await save(url ? { icalUrl: url, icalSet: true } : { icalUrl: '', icalSet: false, calendar: null });
     if (url) refreshSoon();
   });
   $('email').addEventListener('input', async (e) => {

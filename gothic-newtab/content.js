@@ -89,9 +89,12 @@
   const send = (message) => safely(() => chrome.runtime.sendMessage(message));
 
   // ---- 設定とキャッシュ ----
-  const stored = await safely(() => chrome.storage.local.get(null), {});
+  // iCal の URL は読まない（「設定済みかどうか」の印 icalSet だけを見る）。
+  const KEYS = ['folderName', 'animate', 'calendar', 'icalSet'];
+  const stored = await safely(() => chrome.storage.local.get(KEYS), {});
   const state = {
-    settings: { ...core.DEFAULT_SETTINGS, ...stored },
+    settings: { folderName: stored.folderName || core.DEFAULT_SETTINGS.folderName, animate: stored.animate !== false },
+    configured: stored.icalSet === true,
     calendar: stored.calendar || null,
     bookmarks: { found: false, sites: [], groups: [] },
   };
@@ -145,8 +148,8 @@
   }
 
   function renderCountdown(nowMs = Date.now()) {
-    const configured = String(state.settings.icalUrl || '') !== '';
-    const hasCache = Boolean(state.calendar && state.calendar.fetchedAt);
+    const configured = state.configured;
+    const hasCache = Boolean(state.calendar && core.cacheCoversToday(state.calendar.fetchedAt, nowMs));
     let text = { lead: '', main: '' };
     currentPick = { kind: 'none' };
     if (!configured) {
@@ -161,12 +164,21 @@
     countdown.title = currentPick.meet ? 'Google Meet を開く' : '';
     countdown.classList.toggle('setup', currentPick.kind === 'setup');
     countdown.classList.toggle('urgent', currentPick.kind === 'next' && currentPick.urgent === true);
-    countdown.classList.toggle('clickable', currentPick.kind === 'setup' || Boolean(currentPick.meet));
+    const clickable = currentPick.kind === 'setup' || Boolean(currentPick.meet);
+    countdown.classList.toggle('clickable', clickable);
+    if (clickable) { countdown.setAttribute('role', 'button'); countdown.tabIndex = 0; }
+    else { countdown.removeAttribute('role'); countdown.removeAttribute('tabindex'); }
   }
 
-  countdown.addEventListener('click', () => {
+  function pressCountdown() {
     if (currentPick.kind === 'setup') send({ type: 'open-options' });
     else if (currentPick.meet) window.open(currentPick.meet, '_blank', 'noopener');
+  }
+  countdown.addEventListener('click', pressCountdown);
+  countdown.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    pressCountdown();
   });
 
   let timer = 0;
@@ -221,6 +233,7 @@
   // ---- 検索窓のコマンド（g：グループを開く／x：グループを閉じる） ----
   const HINTS = { g: 'g：タブグループを開く', x: 'x：タブグループを閉じる' };
   const command = { active: null, items: [], index: 0, openGroups: [] };
+  let listSeq = 0;
   const searchInput = () => document.querySelector(S.searchInput);
 
   function candidates(parsed) {
@@ -230,8 +243,11 @@
     return core.filterCandidates(source, parsed.query);
   }
 
+  // 当てはまる候補があるときだけコマンドとして扱う。無ければ普通の Google 検索に任せる。
+  const commandLive = () => Boolean(command.active) && command.items.length > 0;
+
   function renderPalette() {
-    if (!command.active) {
+    if (!commandLive()) {
       palette.hidden = true;
       document.documentElement.classList.remove('rg-cmd');
       return;
@@ -242,37 +258,48 @@
       const row = el('div', { className: 'item', textContent: item.title });
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', String(i === command.index));
-      row.addEventListener('mousedown', (e) => { e.preventDefault(); command.index = i; runCommand(); });
+      row.addEventListener('mousedown', (e) => {
+        e.preventDefault(); // 検索窓からフォーカスを外さない
+        if (e.button !== 0) return;
+        command.index = i;
+        runCommand();
+      });
       return row;
     });
-    if (!rows.length) rows.push(el('div', { className: 'none', textContent: command.active.cmd === 'g' ? '当てはまるグループがありません' : '開いているグループがありません' }));
     palette.replaceChildren(el('div', { className: 'hint', textContent: HINTS[command.active.cmd] }), ...rows);
     palette.hidden = false;
   }
 
   function refreshPalette() {
-    if (!command.active) return;
-    command.items = candidates(command.active);
+    command.items = command.active ? candidates(command.active) : [];
     renderPalette();
+  }
+
+  function closePalette() {
+    command.active = null;
+    refreshPalette();
   }
 
   async function onInput(input) {
     const parsed = core.parseCommand(input.value);
     const wasCmd = command.active && command.active.cmd;
     command.active = parsed;
-    if (!parsed) return renderPalette();
+    if (!parsed) return refreshPalette();
     if (parsed.cmd !== wasCmd) command.index = 0;
     refreshPalette();
-    if (parsed.cmd === 'x' && wasCmd !== 'x') {
-      command.openGroups = (await send({ type: 'list-groups' })) || [];
+    if (parsed.cmd === 'x') {
+      // 開いているグループは変わりうるので、打つたびに確かめ直す。
+      const seq = ++listSeq;
+      const list = (await send({ type: 'list-groups' })) || [];
+      if (seq !== listSeq) return;
+      command.openGroups = list;
       refreshPalette();
     }
   }
 
   function clearInput() {
     const input = searchInput();
-    command.active = null;
-    renderPalette();
+    closePalette();
     if (!input) return;
     input.value = '';
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -291,9 +318,10 @@
 
   window.addEventListener('input', (e) => { if (isSearchInput(e.target)) onInput(e.target); }, true);
   window.addEventListener('focusin', (e) => { if (isSearchInput(e.target)) onInput(e.target); }, true);
+  window.addEventListener('focusout', (e) => { if (isSearchInput(e.target)) closePalette(); }, true);
   // コマンド入力中は、Google 側より先にキーを受け取り、Google には渡さない。
   window.addEventListener('keydown', (e) => {
-    if (!command.active || !isSearchInput(e.target) || e.isComposing || e.keyCode === 229) return;
+    if (!commandLive() || !isSearchInput(e.target) || e.isComposing || e.keyCode === 229) return;
     const count = command.items.length;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       if (count) command.index = (command.index + (e.key === 'ArrowDown' ? 1 : count - 1)) % count;
@@ -301,8 +329,7 @@
     } else if (e.key === 'Enter') {
       runCommand();
     } else if (e.key === 'Escape') {
-      command.active = null;
-      renderPalette();
+      closePalette();
     } else {
       return;
     }
@@ -310,18 +337,27 @@
     e.stopImmediatePropagation();
   }, true);
   window.addEventListener('submit', (e) => {
-    if (command.active) { e.preventDefault(); e.stopImmediatePropagation(); }
+    if (commandLive()) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
 
   // ---- 配置：検索窓の位置と大きさに合わせる ----
+  // 花や文字の大きさは、最初に見た検索窓の高さで決めて固定する（入力が複数行になって窓が伸びても変えない）。
+  let scale = 0;
+  let observedBox = null;
   function layout() {
     const box = document.querySelector(S.searchBox);
     if (!box || !host.isConnected) return;
+    if (box !== observedBox && observer) {
+      if (observedBox) observer.unobserve(observedBox);
+      observer.observe(box);
+      observedBox = box;
+    }
     const r = box.getBoundingClientRect();
     if (!r.width || !r.height) return;
     const left = r.left + window.scrollX;
     const topY = r.top + window.scrollY;
-    const s = r.height / 44;
+    if (!scale) scale = Math.min(1.4, Math.max(0.9, r.height / 44));
+    const s = scale;
     const set = (node, x, y, w) => { node.style.left = x + 'px'; node.style.top = y + 'px'; node.style.width = w + 'px'; };
 
     set(top, left - 60, topY - 50 * s, r.width + 120);
@@ -332,7 +368,7 @@
     const size = Math.round(r.width) + 'x' + Math.round(r.height);
     if (size !== decoSize) {
       decoSize = size;
-      const next = deco.build(r.width, r.height);
+      const next = deco.build(r.width, r.height, s);
       if (firstDeco && motionOn()) {
         next.classList.add('animate');
         setTimeout(() => next.classList.remove('animate'), 1800);
@@ -351,27 +387,33 @@
 
   // ---- 表示する／外す ----
   let observer = null;
+  let watcher = 0;
   function mount() {
     if (host.isConnected) return;
+    // 検索窓が見つからない（Google の作りが変わった）ときは、何も変えない。
+    if (!document.querySelector(S.searchBox)) return;
     document.documentElement.classList.add('rg-on');
     const input = searchInput();
     if (input) input.setAttribute('placeholder', 'Googleで検索');
     applyMotion();
     document.documentElement.append(host);
     tick();
-    layout();
     observer = new ResizeObserver(layout);
-    const box = document.querySelector(S.searchBox);
-    if (box) observer.observe(box);
+    observedBox = null;
     if (document.body) observer.observe(document.body);
+    layout();
+    // 大きさが変わらず位置だけ動いた場合（上に帯が出たなど）にも合わせ直す。
+    watcher = setInterval(() => { if (document.visibilityState === 'visible') layout(); }, 500);
     loadBookmarks();
     send({ type: 'ensure-fresh' });
   }
 
   function unmount() {
     clearTimeout(timer);
+    clearInterval(watcher);
     if (observer) observer.disconnect();
     command.active = null;
+    command.items = [];
     document.documentElement.classList.remove('rg-on', 'rg-cmd');
     host.remove();
   }
@@ -379,7 +421,16 @@
   // 再読み込みなしでページが切り替わっても、トップページだけに出す。
   const sync = () => (core.isTargetPage(location) ? mount() : unmount());
   window.addEventListener('popstate', sync);
-  window.addEventListener('pageshow', sync);
+  window.addEventListener('pageshow', (e) => {
+    sync();
+    // 「戻る」で前の画面がそのまま復元されたときは、時計・予定・ボタンを新しくする。
+    if (e.persisted && host.isConnected) {
+      clearTimeout(timer);
+      tick();
+      loadBookmarks();
+      send({ type: 'ensure-fresh' });
+    }
+  });
   if (window.navigation) window.navigation.addEventListener('navigatesuccess', sync);
   window.addEventListener('resize', layout);
   reduceMotion.addEventListener('change', applyMotion);
@@ -390,11 +441,11 @@
 
   safely(() => chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
-    for (const key of Object.keys(core.DEFAULT_SETTINGS)) {
-      if (changes[key]) state.settings[key] = changes[key].newValue === undefined ? core.DEFAULT_SETTINGS[key] : changes[key].newValue;
-    }
+    if (changes.folderName) state.settings.folderName = changes.folderName.newValue || core.DEFAULT_SETTINGS.folderName;
+    if (changes.animate) state.settings.animate = changes.animate.newValue !== false;
+    if (changes.icalSet) state.configured = changes.icalSet.newValue === true;
     if (changes.calendar) state.calendar = changes.calendar.newValue || null;
-    if (changes.calendar || changes.icalUrl) renderCountdown();
+    if (changes.calendar || changes.icalSet) renderCountdown();
     if (changes.animate) applyMotion();
     if (changes.folderName || changes.bookmarksRev) loadBookmarks();
   }));
@@ -409,6 +460,10 @@
       mount();
     });
     wait.observe(document.documentElement, { childList: true, subtree: true });
-    setTimeout(() => { wait.disconnect(); mount(); }, 3000);
+    setTimeout(() => {
+      wait.disconnect();
+      mount();
+      if (!host.isConnected) document.documentElement.classList.remove('rg-on'); // 見つからなければ元のページのまま
+    }, 3000);
   }
 })();

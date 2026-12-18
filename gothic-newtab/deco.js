@@ -1,6 +1,7 @@
 // 薔薇と茨の装飾（見本 第5版 reference/rose-search-bar-mockup-v5.svg を元にしたオリジナルの SVG）。
 // 見本は 360×44 の検索窓を前提に描かれているので、実際の検索窓の大きさに合わせて
-// 横は窓の幅ぶん引き伸ばし、花や葉の大きさは窓の高さに比例させる。
+// 横は窓の幅ぶん引き伸ばす。花や葉の大きさ（s）は呼び出し側が決め、窓が縦に伸びても変えない。
+// 上の枝は窓の上のふち、下の枝は下のふちからの距離を保つ。
 (function (root) {
   'use strict';
 
@@ -68,12 +69,11 @@
   };
 
   // 見本の座標 → 実際の検索窓を基準にした座標（窓の左上が 0,0）
-  function mapper(width, height) {
-    const s = height / BOX_H;
+  function mapper(width, height, s = height / BOX_H) {
     return {
       s,
       x: (x) => (x < BOX.left ? (x - BOX.left) * s : x > BOX.right ? width + (x - BOX.right) * s : ((x - BOX.left) / BOX_W) * width),
-      y: (y) => height / 2 + (y - BOX_CY) * s,
+      y: (y) => (y <= BOX_CY ? (y - BOX.top) * s : height + (y - BOX.bottom) * s),
     };
   }
 
@@ -111,9 +111,9 @@
     return g;
   }
 
-  /** 検索窓の幅と高さ（px）に合わせた装飾の SVG を作る。 */
-  function build(width, height) {
-    const m = mapper(width, height);
+  /** 検索窓の幅と高さ（px）に合わせた装飾の SVG を作る。s は花や枝の大きさ（見本に対する倍率）。 */
+  function build(width, height, s) {
+    const m = mapper(width, height, s);
     const at = ([x, y]) => [m.x(x), m.y(y)];
     const svg = node('svg', { class: 'deco', width: round(width), height: round(height), 'aria-hidden': 'true', focusable: 'false' });
 

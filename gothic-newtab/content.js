@@ -324,7 +324,7 @@
     const s = r.height / 44;
     const set = (node, x, y, w) => { node.style.left = x + 'px'; node.style.top = y + 'px'; node.style.width = w + 'px'; };
 
-    set(top, left - 60, topY - 40 * s, r.width + 120);
+    set(top, left - 60, topY - 50 * s, r.width + 120);
     set(buttons, left, topY + r.height + 44 * s, r.width);
     set(palette, left, topY + r.height + 6, r.width);
     set(toast, left, topY + r.height + 6, r.width);

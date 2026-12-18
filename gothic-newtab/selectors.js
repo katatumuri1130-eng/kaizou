@@ -22,6 +22,8 @@ globalThis.RG_SELECTORS = {
     '.c93Gbe',
     // 検索候補の下の「不適切な検索候補の報告」
     '.WzNHm',
+    // 検索窓と検索候補の間の仕切り線
+    '.aajZCb .xtSCL',
   ],
   // 見えなくするが場所は残す部品（Google ロゴ。場所を残すと検索窓の位置が動かない）
   blank: [

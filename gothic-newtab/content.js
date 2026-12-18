@@ -387,6 +387,11 @@
     }
     const input = searchInput();
     if (input && input.getAttribute('placeholder') !== PLACEHOLDER) input.setAttribute('placeholder', PLACEHOLDER);
+    // Google 側の部品には「親の背景をそのまま使う」指定のものがあり、四隅の斜め線が写り込む。見つけて止める。
+    for (const part of box.querySelectorAll('*:not([data-rg-nobg])')) {
+      const image = getComputedStyle(part).backgroundImage;
+      if (image.includes('linear-gradient') && image.includes('rgb(135, 135, 135)')) part.setAttribute('data-rg-nobg', '');
+    }
     const r = box.getBoundingClientRect();
     if (!r.width || !r.height) return;
     const left = r.left + window.scrollX;

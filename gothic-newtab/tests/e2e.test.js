@@ -658,6 +658,8 @@ test('ログイン中の新しい画面：挨拶文と提案ボタンを消し�
   assert.equal(await visible(page, '#gbwa a'), true, '右上のアプリは残す');
   assert.equal(await visible(page, '.zzAi'), true, 'AIモードは残す');
   assert.equal(await cssOf(page, '.zzAi', 'clipPath'), 'none', '内側の部品は八角形にしない');
+  assert.ok(await until(async () => (await cssOf(page, '.zzAi', 'backgroundImage')) === 'none'), '検索窓の四隅の斜め線が、内側の部品に写り込まない');
+  assert.match(await cssOf(page, '.RNNXgb', 'backgroundImage'), /linear-gradient/, '検索窓そのものの四隅は残る');
   assert.notEqual(await cssOf(page, '.zzAi', 'borderTopColor'), 'rgb(135, 135, 135)', 'グレーの枠も付けない（Google本来の見た目のまま）');
   assert.equal(await cssOf(page, '.RNNXgb', 'borderTopColor'), 'rgb(135, 135, 135)', '外側の検索窓には付く');
   assert.ok(await until(() => page.evaluate(() => document.querySelector('textarea[name=q]').placeholder === 'Googleで検索')), 'Googleが書き換えても「Googleで検索」に戻す');

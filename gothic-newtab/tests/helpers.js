@@ -12,8 +12,9 @@ function newUi(html) {
   return html
     .replace(/<div id="sI1XGe">.*?<\/svg><\/div><\/div>/s, '<div style="height:240px"></div>')
     .replace('<form role="search"', '<div id="late"></div><form role="search"')
-    .replace('<div class="nDcEnd"', '<div class="RNNXgb zzAi" style="height:36px;padding:0 12px;border-radius:18px">AI モード</div><div class="nDcEnd"')
+    .replace('<div class="nDcEnd"', '<div class="RNNXgb zzAi" style="height:36px;padding:0 12px;border-radius:18px;background:inherit">AI モード</div><div class="nDcEnd"')
     .replace('<div class="FPdoLc">', '<div class="zzChips" style="text-align:center;padding-top:18px"><button type="button">画像を作成</button> <button type="button">ブレインストーミング</button></div><div class="FPdoLc">')
+    .replace('<div class="dRYYxd">', '<div class="dRYYxd" style="background:inherit">')
     .replace('</body>', `<script>
       setTimeout(() => {
         document.getElementById('late').innerHTML = '<div class="zzGreet" style="margin-top:-70px;height:44px;text-align:center;font-size:30px;color:#fff">テストさん、何かお手伝いできることはありますか？</div>';

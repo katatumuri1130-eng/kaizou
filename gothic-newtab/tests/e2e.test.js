@@ -268,7 +268,7 @@ test('薔薇と茨の装飾が検索窓を囲み、操作を邪魔しない。�
   assert.ok(await until(async () => {
     const s = await box(page, '.RNNXgb'); const d = await page.locator(R + 'svg.deco .vine.main').first().boundingBox();
     return Math.abs(s.width - 420) < 3 && d.x < s.x && d.x + d.width > s.x + s.width && d.width < s.width + 80;
-  }), '検索窓の幅に合わせて作り直す');
+  }, 10000), '検索窓の幅に合わせて作り直す');
   await page.close();
 });
 

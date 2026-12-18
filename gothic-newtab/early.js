@@ -9,6 +9,8 @@
     [].concat(selectors).join(',').split(',').map((s) => 'html.rg-on ' + s.trim()).join(',\n') + ' {' + body + '}\n';
   const corner = (deg, at) =>
     `linear-gradient(${deg}deg, transparent calc(50% - 1px), #878787 calc(50% - 1px), #878787 calc(50% + 1px), transparent calc(50% + 1px)) ${at} / 12px 12px no-repeat border-box`;
+  const boxRule = (body) =>
+    `html.rg-on:not(.rg-boxed) ${S.searchBox},\nhtml.rg-on [data-rg-box] {${body}}\n`;
   const octagon = 'polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px)';
 
   const css =
@@ -16,7 +18,9 @@
     on(S.blank, 'visibility: hidden !important;') +
     on(S.dim, 'filter: grayscale(1) !important; opacity: .7 !important;') +
     // 検索窓：四隅を切り落とした八角形。枠はグレー、背景は白6%
-    on(S.searchBox,
+    // 画面側（content.js）が本物の検索窓に印 data-rg-box を付けたあとは、その1つだけに効かせる
+    // （同じ名前の部品が内側にもあるため）。
+    boxRule(
       `background: ${corner(135, 'left top')}, ${corner(45, 'right top')}, ${corner(45, 'left bottom')}, ${corner(135, 'right bottom')}, rgba(255, 255, 255, .06) !important;` +
       'background-color: rgba(255, 255, 255, .06) !important; border: 1px solid #878787 !important; border-radius: 0 !important;' +
       `box-shadow: none !important; clip-path: ${octagon} !important; z-index: 1 !important;`) +
@@ -30,6 +34,8 @@
       '-webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);') +
     on([S.suggestionPanel, S.suggestionPanel + ' *'], 'color: #F2F2F2 !important;') +
     on(S.suggestionPanel + ' ' + S.suggestionActive, 'background: rgba(255, 255, 255, .12) !important;') +
+    // 時計・予定・ボタンと重なる Google の部品（挨拶文など。content.js が見つけて印を付ける）
+    'html.rg-on [data-rg-hide], html.rg-on [data-rg-hide] * { visibility: hidden !important; pointer-events: none !important; }\n' +
     // コマンド入力中は Google の検索候補を隠す
     'html.rg-on.rg-cmd ' + S.suggestions + ' { display: none !important; }\n';
 

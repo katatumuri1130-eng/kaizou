@@ -644,3 +644,25 @@ test('カウントダウンはキーボードでも押せる', async () => {
   await options.close();
   await page.close();
 });
+
+test('ログイン中の新しい画面：挨拶文と提案ボタンを消し、時計や予定と重ならない。内側の部品に八角形の枠を付けない', async () => {
+  await seedBookmarks();
+  await ext.reset({ animate: false, icalSet: true, icalUrl: ICAL_URL, calendar: calendarWith(eventIn('週次定例', 26.5)) });
+  const page = await ext.open('https://www.google.com/?newui=1');
+  await page.waitForSelector(R + '.clock');
+  await page.waitForSelector('.zzGreet', { state: 'attached' });
+  assert.ok(await until(async () => !(await visible(page, '.zzGreet'))), '後から出てくる挨拶文も消す');
+  assert.equal(await visible(page, '.zzChips'), false, '提案ボタンを消す');
+  assert.equal(await visible(page, R + '.countdown .main'), true);
+  assert.equal(await visible(page, R + '.buttons'), true);
+  assert.equal(await visible(page, '#gbwa a'), true, '右上のアプリは残す');
+  assert.equal(await visible(page, '.zzAi'), true, 'AIモードは残す');
+  assert.equal(await cssOf(page, '.zzAi', 'clipPath'), 'none', '内側の部品は八角形にしない');
+  assert.notEqual(await cssOf(page, '.zzAi', 'borderTopColor'), 'rgb(135, 135, 135)', 'グレーの枠も付けない（Google本来の見た目のまま）');
+  assert.equal(await cssOf(page, '.RNNXgb', 'borderTopColor'), 'rgb(135, 135, 135)', '外側の検索窓には付く');
+  assert.ok(await until(() => page.evaluate(() => document.querySelector('textarea[name=q]').placeholder === 'Googleで検索')), 'Googleが書き換えても「Googleで検索」に戻す');
+  await page.click('textarea[name=q]');
+  await page.keyboard.type('abc');
+  assert.equal(await visible(page, '.UUbT9'), true, '検索候補は消さない');
+  await page.close();
+});

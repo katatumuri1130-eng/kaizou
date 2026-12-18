@@ -8,6 +8,20 @@ const EXT = path.resolve(__dirname, '..');
 const TOP = 'https://www.google.com/';
 const FIXTURE = fs.readFileSync(path.join(__dirname, 'google-fixture.html'), 'utf8');
 
+function newUi(html) {
+  return html
+    .replace(/<div id="sI1XGe">.*?<\/svg><\/div><\/div>/s, '<div style="height:240px"></div>')
+    .replace('<form role="search"', '<div id="late"></div><form role="search"')
+    .replace('<div class="nDcEnd"', '<div class="RNNXgb zzAi" style="height:36px;padding:0 12px;border-radius:18px">AI モード</div><div class="nDcEnd"')
+    .replace('<div class="FPdoLc">', '<div class="zzChips" style="text-align:center;padding-top:18px"><button type="button">画像を作成</button> <button type="button">ブレインストーミング</button></div><div class="FPdoLc">')
+    .replace('</body>', `<script>
+      setTimeout(() => {
+        document.getElementById('late').innerHTML = '<div class="zzGreet" style="margin-top:-70px;height:44px;text-align:center;font-size:30px;color:#fff">テストさん、何かお手伝いできることはありますか？</div>';
+        document.querySelector('textarea[name=q]').placeholder = 'Google に質問';
+      }, 600);
+    </script></body>`);
+}
+
 async function launch({ reducedMotion = 'no-preference' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rg-newtab-'));
   const context = await chromium.launchPersistentContext(dir, {
@@ -22,7 +36,9 @@ async function launch({ reducedMotion = 'no-preference' } = {}) {
     const url = new URL(route.request().url());
     // ?nobox=1 … Google が検索窓の作りを変えて、指定（セレクタ）が効かなくなった状況をまねる。
     if (url.pathname === '/' || url.pathname === '/webhp') {
-      const body = url.searchParams.has('nobox') ? FIXTURE.replaceAll('RNNXgb', 'Renamed') : FIXTURE;
+      let body = url.searchParams.has('nobox') ? FIXTURE.replaceAll('RNNXgb', 'Renamed') : FIXTURE;
+      // ?newui=1 … ログイン中の新しい画面（挨拶文、下の提案ボタン、AIモード）をまねる。クラス名は当てにできない想定。
+      if (url.searchParams.has('newui')) body = newUi(body);
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body });
     }
     return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<title>results</title><body>RESULTS ${url.search}</body>` });

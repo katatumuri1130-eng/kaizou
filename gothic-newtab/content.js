@@ -341,6 +341,34 @@
   }, true);
 
   // ---- 配置：検索窓の位置と大きさに合わせる ----
+  const PLACEHOLDER = 'Googleで検索';
+
+  // ---- 重なる部品を隠す ----
+  // Google の画面は人や時期で作りが違う（ログイン中は挨拶文や提案ボタンが出る）。名前に頼らず、
+  // 時計〜ボタンの範囲に重なって見えている Google の部品を探して隠す。右上の部品と検索候補は残す。
+  const KEEP = [].concat(S.dim, S.suggestions, '#gb', 'header', '[role="listbox"]', '[role="dialog"]', '#rg-root').join(',');
+  function hideOverlaps() {
+    const box = document.querySelector(S.searchBox);
+    if (!box || !host.isConnected || !document.body) return;
+    const b = box.getBoundingClientRect();
+    const t = top.getBoundingClientRect();
+    if (!b.width || !t.height) return;
+    const band = { left: b.left - 60, right: b.right + 60, top: t.top, bottom: b.bottom + 44 * (scale || 1) + 100 };
+    const visit = (node) => {
+      if (node === box || node.matches(KEEP) || /^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(node.tagName)) return;
+      if (node.contains(box) || node.querySelector(KEEP)) { for (const child of node.children) visit(child); return; }
+      if (node.hasAttribute('data-rg-hide')) return;
+      const r = node.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      if (r.right <= band.left || r.left >= band.right || r.bottom <= band.top || r.top >= band.bottom) return;
+      const style = getComputedStyle(node);
+      if (style.position === 'fixed' || style.visibility === 'hidden') return;
+      node.setAttribute('data-rg-hide', '');
+    };
+    visit(document.body);
+  }
+  let sweeps = [];
+
   // 花や文字の大きさは、最初に見た検索窓の高さで決めて固定する（入力が複数行になって窓が伸びても変えない）。
   let scale = 0;
   let observedBox = null;
@@ -352,6 +380,13 @@
       observer.observe(box);
       observedBox = box;
     }
+    if (!box.hasAttribute('data-rg-box')) {
+      for (const old of document.querySelectorAll('[data-rg-box]')) old.removeAttribute('data-rg-box');
+      box.setAttribute('data-rg-box', '');
+      document.documentElement.classList.add('rg-boxed');
+    }
+    const input = searchInput();
+    if (input && input.getAttribute('placeholder') !== PLACEHOLDER) input.setAttribute('placeholder', PLACEHOLDER);
     const r = box.getBoundingClientRect();
     if (!r.width || !r.height) return;
     const left = r.left + window.scrollX;
@@ -394,7 +429,7 @@
     if (!document.querySelector(S.searchBox)) return;
     document.documentElement.classList.add('rg-on');
     const input = searchInput();
-    if (input) input.setAttribute('placeholder', 'Googleで検索');
+    if (input) input.setAttribute('placeholder', PLACEHOLDER);
     applyMotion();
     document.documentElement.append(host);
     tick();
@@ -404,6 +439,8 @@
     layout();
     // 大きさが変わらず位置だけ動いた場合（上に帯が出たなど）にも合わせ直す。
     watcher = setInterval(() => { if (document.visibilityState === 'visible') layout(); }, 500);
+    // 挨拶文などは少し遅れて出てくるので、開いてしばらくの間だけ探す（あとから開く Google の窓は隠さない）。
+    sweeps = [0, 300, 1000, 2500, 5000].map((ms) => setTimeout(hideOverlaps, ms));
     loadBookmarks();
     send({ type: 'ensure-fresh' });
   }
@@ -411,10 +448,11 @@
   function unmount() {
     clearTimeout(timer);
     clearInterval(watcher);
+    sweeps.forEach(clearTimeout);
     if (observer) observer.disconnect();
     command.active = null;
     command.items = [];
-    document.documentElement.classList.remove('rg-on', 'rg-cmd');
+    document.documentElement.classList.remove('rg-on', 'rg-cmd', 'rg-boxed');
     host.remove();
   }
 

@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "新しいタブ ミニカレンダー",
+  "version": "1.0.0",
+  "description": "google.com のトップページに、Googleカレンダーの予定リストを小窓で表示します。",
+  "permissions": [
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.google.com/*"
+      ],
+      "js": [
+        "core.js",
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

@@ -85,19 +85,30 @@
     return el('button', { className, type: 'button', title: label, ariaLabel: label }, [icon(iconName)]);
   }
 
-  const save = (values) => chrome.storage.local.set(values).catch(() => {});
+  // 拡張機能を更新・再読み込みした後の古いタブでは chrome.* が例外を投げる。
+  // そのときも小窓の操作は続けられるよう、失敗は握りつぶす。
+  function safely(fn) {
+    try {
+      const result = fn();
+      if (result && typeof result.catch === 'function') result.catch(() => {});
+    } catch (_) { /* 拡張機能が無効になった */ }
+  }
+  const save = (values) => safely(() => chrome.storage.local.set(values));
 
+  const viewport = () => ({
+    width: document.documentElement.clientWidth,
+    height: document.documentElement.clientHeight,
+  });
+
+  // 画面が小窓より小さいときは、つまみとボタンが隠れないよう画面に合わせて縮める。
   function currentSize() {
-    return state.collapsed
-      ? { width: core.SIZE.icon, height: core.SIZE.icon }
-      : { width: core.SIZE.width, height: core.SIZE.height };
+    if (state.collapsed) return { width: core.SIZE.icon, height: core.SIZE.icon };
+    const view = viewport();
+    return { width: Math.min(core.SIZE.width, view.width), height: Math.min(core.SIZE.height, view.height) };
   }
 
   function shownPos() {
-    return core.clampPos(state.pos, currentSize(), {
-      width: document.documentElement.clientWidth,
-      height: document.documentElement.clientHeight,
-    });
+    return core.clampPos(state.pos, currentSize(), viewport());
   }
 
   function setStyle(name, value) {
@@ -121,9 +132,10 @@
       ui.frame.removeAttribute('src');
       return;
     }
-    const url = viaExtension
-      ? chrome.runtime.getURL('frame.html') + '?id=' + encodeURIComponent(state.calendarId)
-      : core.buildEmbedUrl(state.calendarId);
+    let url = core.buildEmbedUrl(state.calendarId);
+    if (viaExtension) {
+      safely(() => { url = chrome.runtime.getURL('frame.html') + '?id=' + encodeURIComponent(state.calendarId); });
+    }
     if (ui.frame.getAttribute('src') !== url) ui.frame.src = url;
   }
 
@@ -138,8 +150,8 @@
 
   function setCollapsed(value) {
     state.collapsed = value;
-    save({ collapsed: value });
     render();
+    save({ collapsed: value });
   }
 
   // つまみ（とアイコン）をドラッグして移動する。小さな動きは onClick に回す。
@@ -177,7 +189,7 @@
   }
 
   function mount() {
-    if (ui || closed || !state.enabled) return;
+    if (ui || closed || !state.enabled || !core.isTargetPage(location)) return;
     const host = el('div', { id: 'mini-calendar-host' });
     const fixed = {
       all: 'initial', position: 'fixed', 'z-index': '2147483647', display: 'block',
@@ -207,7 +219,7 @@
     ui = { host, panel, handle, frame, empty, icon: iconBtn };
     collapseBtn.addEventListener('click', () => setCollapsed(true));
     closeBtn.addEventListener('click', () => { closed = true; unmount(); });
-    optionsBtn.addEventListener('click', () => chrome.runtime.sendMessage({ type: 'open-options' }).catch(() => {}));
+    optionsBtn.addEventListener('click', () => safely(() => chrome.runtime.sendMessage({ type: 'open-options' })));
     // 小窓の iframe がページ側の制限（CSP）で拒否されたら、拡張機能内のページ経由に切り替える。
     // host で受けるのは小窓の中で起きた拒否だけ（ページ自身の iframe の拒否は届かない）。
     host.addEventListener('securitypolicyviolation', (e) => {
@@ -238,8 +250,14 @@
 
   window.addEventListener('resize', () => { if (ui) place(); });
 
+  // 再読み込みなしでページが切り替わったとき（トップ⇔検索結果）も、トップページだけに出す。
+  const syncToPage = () => (core.isTargetPage(location) ? mount() : unmount());
+  window.addEventListener('popstate', syncToPage);
+  window.addEventListener('pageshow', syncToPage);
+  if (window.navigation) window.navigation.addEventListener('navigatesuccess', syncToPage);
+
   // オプション画面での変更を、開いているタブにもすぐ反映する。
-  chrome.storage.onChanged.addListener((changes, area) => {
+  safely(() => chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     if (changes.opacity) state.opacity = core.clampOpacity(changes.opacity.newValue);
     if (changes.calendarId) state.calendarId = String(changes.calendarId.newValue || '').trim();
@@ -248,7 +266,7 @@
       state.enabled ? mount() : unmount();
     }
     if (ui && (changes.opacity || changes.calendarId)) render();
-  });
+  }));
 
   mount();
 })();

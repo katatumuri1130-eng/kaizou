@@ -269,3 +269,45 @@ test('未設定の小窓の「設定を開く」でオプション画面が開�
   await options.close();
   await page.close();
 });
+
+test('画面が小窓より小さくても、つまみとボタンが画面内に残る', async () => {
+  await ext.setStorage({ calendarId: ID });
+  const page = await ext.open();
+  await waitHost(page);
+  await page.setViewportSize({ width: 300, height: 250 });
+  const h = await until(async () => { const i = await hostInfo(page); return i.width <= 300 ? i : null; });
+  assert.ok(h, '幅が画面に収まる');
+  assert.ok(h.left >= 0 && h.top >= 0 && h.right <= 300 && h.bottom <= 250, JSON.stringify(h));
+  await page.mouse.click(...spots.collapse(h));
+  assert.equal((await hostInfo(page)).state, 'collapsed');
+  await page.close();
+});
+
+test('再読み込みなしで検索結果に移ったら消え、トップに戻ると出る', async () => {
+  await ext.setStorage({ calendarId: ID });
+  const page = await ext.open();
+  await waitHost(page);
+  await page.evaluate(() => history.pushState({}, '', '/search?q=a'));
+  assert.ok(await until(async () => (await hostInfo(page)) === null), '検索結果では消える');
+  await page.evaluate(() => history.back());
+  assert.ok(await until(() => hostInfo(page)), 'トップに戻ると出る');
+  await page.close();
+});
+
+test('拡張機能を更新した後も、開いていたタブの小窓は操作できる', async () => {
+  const other = await launch();
+  try {
+    await other.setStorage({ calendarId: ID });
+    const page = await other.open();
+    const h = await waitHost(page);
+    const sw = other.context.serviceWorkers()[0];
+    await sw.evaluate(() => chrome.runtime.reload()).catch(() => {});
+    await page.waitForTimeout(1000);
+    await page.mouse.click(...spots.collapse(h));
+    assert.equal((await hostInfo(page)).state, 'collapsed');
+    await page.mouse.click(...spots.center(await hostInfo(page)));
+    assert.equal((await hostInfo(page)).state, 'open');
+  } finally {
+    await other.close();
+  }
+});

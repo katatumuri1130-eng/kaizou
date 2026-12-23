@@ -34,8 +34,8 @@
       '-webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);') +
     on([S.suggestionPanel, S.suggestionPanel + ' *'], 'color: #F2F2F2 !important;') +
     on(S.suggestionPanel + ' ' + S.suggestionActive, 'background: rgba(255, 255, 255, .12) !important;') +
-    // 検索窓の中の部品が、窓の背景（四隅の斜め線）を引き継いで写し込んでしまうのを止める（content.js が印を付ける）
-    'html.rg-on [data-rg-nobg] { background-image: none !important; }\n' +
+    // 検索窓の中の部品が、窓の背景（四隅の斜め線と白6%）を引き継いで、線が写り込んだり色が二重に重なったりするのを止める（content.js が印を付ける）
+    'html.rg-on [data-rg-nobg] { background: transparent !important; }\n' +
     // 時計・予定・ボタンと重なる Google の部品（挨拶文など。content.js が見つけて印を付ける）
     'html.rg-on [data-rg-hide], html.rg-on [data-rg-hide] * { visibility: hidden !important; pointer-events: none !important; }\n' +
     // コマンド入力中は Google の検索候補を隠す

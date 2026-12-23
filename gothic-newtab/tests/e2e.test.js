@@ -659,6 +659,8 @@ test('ログイン中の新しい画面：挨拶文と提案ボタンを消し�
   assert.equal(await visible(page, '.zzAi'), true, 'AIモードは残す');
   assert.equal(await cssOf(page, '.zzAi', 'clipPath'), 'none', '内側の部品は八角形にしない');
   assert.ok(await until(async () => (await cssOf(page, '.zzAi', 'backgroundImage')) === 'none'), '検索窓の四隅の斜め線が、内側の部品に写り込まない');
+  assert.equal(await cssOf(page, '.zzAi', 'backgroundColor'), 'rgba(0, 0, 0, 0)', '内側の部品に白っぽい色を重ねない');
+  assert.equal(await cssOf(page, '.dRYYxd', 'backgroundColor'), 'rgba(0, 0, 0, 0)');
   assert.match(await cssOf(page, '.RNNXgb', 'backgroundImage'), /linear-gradient/, '検索窓そのものの四隅は残る');
   assert.notEqual(await cssOf(page, '.zzAi', 'borderTopColor'), 'rgb(135, 135, 135)', 'グレーの枠も付けない（Google本来の見た目のまま）');
   assert.equal(await cssOf(page, '.RNNXgb', 'borderTopColor'), 'rgb(135, 135, 135)', '外側の検索窓には付く');

@@ -5,6 +5,7 @@
   const core = globalThis.RGCore;
   const S = globalThis.RG_SELECTORS;
   const deco = globalThis.RGDeco;
+  const sp = globalThis.RGSpotifyCore;
   if (window.top !== window || !core.isTargetPage(location)) return;
 
   const CSS = `
@@ -72,8 +73,33 @@
     .palette .none { color: var(--gray); }
     .toast { padding: 9px 16px; color: var(--white); text-align: center; }
 
+    /* Spotify の曲名が流れる帯（画面の一番下に固定） */
+    .stage > .band { position: fixed; left: 0; right: 0; bottom: 0; height: 44px; display: flex; align-items: center; padding: 0 16px 0 12px;
+      background: rgba(20, 20, 20, .5); pointer-events: auto; color: var(--white); font: 400 15px/1 var(--mincho); letter-spacing: .08em; }
+    /* 上のふちの細い茨の線 */
+    .band .edge { position: absolute; left: 0; right: 0; top: -9px; height: 10px; pointer-events: none;
+      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='168' height='10' viewBox='0 0 168 10'%3E%3Cpath d='M0 9.5H168' stroke='%23878787'/%3E%3Cpath d='M22 9L26 1L27.5 9Z M84 9L81.5 4L79.5 9Z M133 9L137 2.5L138 9Z' fill='%23B3B3B3'/%3E%3C/svg%3E") repeat-x left bottom; }
+    .band a { color: inherit; text-decoration: none; display: flex; align-items: center; outline: none; }
+    .band a:focus-visible { outline: 1px solid var(--white); outline-offset: 2px; }
+    /* ジャケットは Spotify の決まりどおり：色を変えない、切り抜かない、上に何も重ねない、角は4px */
+    .band .art { flex: none; }
+    .band .art img { display: block; width: 28px; height: 28px; object-fit: contain; border-radius: 4px; }
+    .band .brand { flex: none; margin: 0 12px; }
+    .band .brand svg { display: block; width: 24px; height: auto; }
+    .band .track { position: relative; flex: 1; min-width: 0; height: 100%; overflow: hidden; white-space: nowrap; }
+    .band .ghost { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; display: flex; align-items: center; }
+    .band .ghost > span { display: inline-flex; align-items: center; flex: none; }
+    .band .run { display: inline-flex; align-items: center; will-change: transform; }
+    .band .unit { display: inline-flex; align-items: center; flex: none; }
+    .band .sep { flex: none; margin: 0 28px; }
+    .band.paused .run, .band.paused .ghost { opacity: .55; }
+    .band.still .run { display: block; overflow: hidden; text-overflow: ellipsis; }
+
     .still, .still * { animation: none !important; }
   `;
+
+  // Spotify 公式の白いアイコン（配布されている形のまま）
+  const SPOTIFY_ICON = 'm122.37,3.31C61.99.91,11.1,47.91,8.71,108.29c-2.4,60.38,44.61,111.26,104.98,113.66,60.38,2.4,111.26-44.6,113.66-104.98C229.74,56.59,182.74,5.7,122.37,3.31Zm46.18,160.28c-1.36,2.4-4.01,3.6-6.59,3.24-.79-.11-1.58-.37-2.32-.79-14.46-8.23-30.22-13.59-46.84-15.93-16.62-2.34-33.25-1.53-49.42,2.4-3.51.85-7.04-1.3-7.89-4.81-.85-3.51,1.3-7.04,4.81-7.89,17.78-4.32,36.06-5.21,54.32-2.64,18.26,2.57,35.58,8.46,51.49,17.51,3.13,1.79,4.23,5.77,2.45,8.91Zm14.38-28.72c-2.23,4.12-7.39,5.66-11.51,3.43-16.92-9.15-35.24-15.16-54.45-17.86-19.21-2.7-38.47-1.97-57.26,2.16-1.02.22-2.03.26-3.01.12-3.41-.48-6.33-3.02-7.11-6.59-1.01-4.58,1.89-9.11,6.47-10.12,20.77-4.57,42.06-5.38,63.28-2.4,21.21,2.98,41.46,9.62,60.16,19.74,4.13,2.23,5.66,7.38,3.43,11.51Zm15.94-32.38c-2.1,4.04-6.47,6.13-10.73,5.53-1.15-.16-2.28-.52-3.37-1.08-19.7-10.25-40.92-17.02-63.07-20.13-22.15-3.11-44.42-2.45-66.18,1.97-5.66,1.15-11.17-2.51-12.32-8.16-1.15-5.66,2.51-11.17,8.16-12.32,24.1-4.89,48.74-5.62,73.25-2.18,24.51,3.44,47.99,10.94,69.81,22.29,5.12,2.66,7.11,8.97,4.45,14.09Z';
 
   const el = (tag, props = {}, children = []) => {
     const node = document.createElement(tag);
@@ -90,10 +116,11 @@
 
   // ---- 設定とキャッシュ ----
   // iCal の URL は読まない（「設定済みかどうか」の印 icalSet だけを見る）。
-  const KEYS = ['folderName', 'animate', 'calendar', 'icalSet'];
+  const KEYS = ['folderName', 'animate', 'calendar', 'icalSet', 'tickerSpeed', 'tickerScroll'];
   const stored = await safely(() => chrome.storage.local.get(KEYS), {});
   const state = {
-    settings: { folderName: stored.folderName || core.DEFAULT_SETTINGS.folderName, animate: stored.animate !== false },
+    settings: { folderName: stored.folderName || core.DEFAULT_SETTINGS.folderName, animate: stored.animate !== false,
+      tickerSpeed: stored.tickerSpeed || 'normal', tickerScroll: stored.tickerScroll !== false },
     configured: stored.icalSet === true,
     calendar: stored.calendar || null,
     bookmarks: { found: false, sites: [], groups: [] },
@@ -132,7 +159,25 @@
   palette.setAttribute('role', 'listbox');
   const toast = el('div', { className: 'toast', hidden: true });
   toast.setAttribute('role', 'status');
-  const stage = el('div', { className: 'stage' }, [top, buttons, palette, toast]);
+  // Spotify の帯：ジャケット、Spotify のアイコン（表示が決まり）、流れる曲名。押すと Spotify でその曲を開く。
+  const artImg = el('img', { alt: '', referrerPolicy: 'no-referrer', draggable: false });
+  const artLink = el('a', { className: 'art', title: 'OPEN SPOTIFY' }, [artImg]);
+  const brand = el('a', { className: 'brand', title: 'OPEN SPOTIFY', ariaLabel: 'OPEN SPOTIFY' });
+  {
+    const NS = 'http://www.w3.org/2000/svg';
+    const icon = document.createElementNS(NS, 'svg');
+    icon.setAttribute('viewBox', '0 0 236.05 225.25');
+    icon.setAttribute('aria-hidden', 'true');
+    const shape = document.createElementNS(NS, 'path');
+    shape.setAttribute('fill', '#fff');
+    shape.setAttribute('d', SPOTIFY_ICON);
+    icon.append(shape);
+    brand.append(icon);
+  }
+  const run = el('span', { className: 'run' });
+  const trackLink = el('a', { className: 'track' }, [run]);
+  const band = el('div', { className: 'band', hidden: true }, [el('div', { className: 'edge' }), artLink, brand, trackLink]);
+  const stage = el('div', { className: 'stage' }, [top, buttons, palette, toast, band]);
   root.append(stage);
   let decoSvg = null;
   let decoSize = '';
@@ -343,6 +388,140 @@
   // ---- 配置：検索窓の位置と大きさに合わせる ----
   const PLACEHOLDER = 'Googleで検索';
 
+  // ---- Spotify の帯 ----
+  // 今の曲は拡張機能の裏側から届く（ここからは Spotify に問い合わせない。認証の情報も持たない）。
+  const BAND_HEIGHT = 44;
+  let bandView = null;
+  let bandFits = true;
+  let tickerKey = '';
+  let ticker = null; // 流れる動き
+  let ghost = null; // 曲が変わったとき、左へ流れ去っていく前の曲名
+  let ghostMove = null;
+  let tickerSize = '';
+  let hovering = false;
+  const scrollOn = () => motionOn() && state.settings.tickerScroll !== false;
+  const bandPlaying = () => Boolean(bandView && bandView.playing);
+
+  function applyPause() {
+    const stop = hovering || !bandPlaying();
+    for (const move of [ticker, ghostMove]) {
+      if (move && move.playState !== 'finished') { if (stop) move.pause(); else move.play(); }
+    }
+  }
+  function dropGhost() {
+    if (ghostMove) ghostMove.cancel();
+    if (ghost) ghost.remove();
+    ghost = ghostMove = null;
+  }
+
+  // 曲名と飾りの組を、帯の幅が埋まるだけ並べて、1組ぶん左へ流すのを繰り返す（途切れない）。
+  // 1組の幅に比例した時間をかけるので、曲名の長さが違っても速さは同じ。
+  function startTicker(fromRight) {
+    // 曲が変わったときは、いま流れている曲名をその位置のまま切り離し、左へ流し出す。
+    const flowing = fromRight && ticker && !band.hidden && scrollOn() && bandPlaying() && !hovering;
+    const offset = flowing ? new DOMMatrixReadOnly(getComputedStyle(run).transform).m41 : 0;
+    dropGhost();
+    if (flowing) {
+      const old = el('span', {}, [...run.children]);
+      old.style.transform = `translateX(${offset}px)`;
+      ghost = el('span', { className: 'ghost' }, [old]);
+    }
+    if (ticker) { ticker.cancel(); ticker = null; }
+    const still = !scrollOn();
+    band.classList.toggle('still', still);
+    if (band.hidden || !bandView) return;
+    const text = sp.tickerText(bandView);
+    if (still) { run.replaceChildren(el('span', { className: 't', textContent: text })); return; }
+    const unit = () => el('span', { className: 'unit' }, [el('span', { className: 't', textContent: text }), deco.mark(14)]);
+    const first = unit();
+    run.replaceChildren(first);
+    const unitWidth = first.getBoundingClientRect().width;
+    const width = trackLink.clientWidth;
+    tickerSize = Math.round(unitWidth) + 'x' + width;
+    if (!unitWidth || !width) { dropGhost(); return; }
+    for (let i = Math.ceil(width / unitWidth) + 1; i > 0; i--) run.append(unit());
+    const speed = state.settings.tickerSpeed;
+    const loop = () => {
+      ticker = run.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${-unitWidth}px)` }], { duration: sp.loopMs(unitWidth, speed), iterations: Infinity });
+      applyPause();
+    };
+    // 曲が変わったら、新しい曲名が右端から流れてくる。前の曲名は同じ速さで左へ流れ去る（帯が空にならない）。
+    if (ghost) {
+      const duration = sp.loopMs(width, speed);
+      trackLink.append(ghost);
+      ghostMove = ghost.animate([{ transform: 'translateX(0)' }, { transform: `translateX(${-width}px)` }], { duration });
+      ghostMove.onfinish = dropGhost;
+      ticker = run.animate([{ transform: `translateX(${width}px)` }, { transform: 'translateX(0)' }], { duration });
+      ticker.onfinish = loop;
+    } else {
+      loop();
+    }
+  }
+
+  function updateBand() {
+    const show = Boolean(bandView) && bandFits;
+    if (band.hidden !== show) return;
+    band.hidden = !show;
+    if (show) startTicker(false);
+    else dropGhost();
+  }
+
+  function renderBand(view) {
+    bandView = view && /^spotify:(track|episode):[A-Za-z0-9]+$/.test(view.uri || '') ? view : null;
+    if (!bandView) { tickerKey = ''; updateBand(); return; }
+    for (const link of [artLink, brand, trackLink]) link.href = bandView.uri;
+    const art = /^https:\/\//.test(bandView.art || '') ? bandView.art : '';
+    artLink.hidden = !art;
+    if (art && artImg.getAttribute('src') !== art) artImg.src = art;
+    const text = sp.tickerText(bandView);
+    trackLink.title = text;
+    band.classList.toggle('paused', !bandView.playing);
+    const changed = text !== tickerKey;
+    tickerKey = text;
+    const wasHidden = band.hidden;
+    updateBand();
+    if (changed && !wasHidden && !band.hidden) startTicker(true);
+    else applyPause();
+  }
+
+  band.addEventListener('mouseenter', () => { hovering = true; applyPause(); });
+  band.addEventListener('mouseleave', () => { hovering = false; applyPause(); });
+
+  // Google の画面の左に縦長の列（サイドバー）があれば、その右端。帯がその中身を隠さないようにする。
+  function sidebarRight() {
+    let right = 0;
+    for (let n = document.elementFromPoint(6, window.innerHeight / 2); n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const q = n.getBoundingClientRect();
+      if (q.left <= 1 && q.width >= 48 && q.width <= window.innerWidth * 0.4 && q.height >= window.innerHeight * 0.6) right = Math.max(right, q.right);
+    }
+    return right;
+  }
+
+  function layoutBand(lowest) {
+    bandFits = lowest + 8 <= window.innerHeight - BAND_HEIGHT;
+    band.style.left = Math.round(sidebarRight()) + 'px';
+    updateBand();
+    // 文字の幅（フォントの読み込み後など）や帯の幅が変わったら、流れを作り直す。
+    if (ticker && !band.hidden && run.firstElementChild) {
+      const size = Math.round(run.firstElementChild.getBoundingClientRect().width) + 'x' + trackLink.clientWidth;
+      if (size !== tickerSize) startTicker(false);
+    }
+  }
+
+  // 見えている間だけ、裏側とつなぐ（つながっている新しいタブがある間だけ、裏側が Spotify に確かめる）。
+  let port = null;
+  function openPort() {
+    if (port || !host.isConnected || document.visibilityState !== 'visible') return;
+    try { port = chrome.runtime.connect({ name: 'spotify' }); } catch (_) { port = null; return; }
+    port.onMessage.addListener((message) => renderBand(message && message.view));
+    port.onDisconnect.addListener(() => { port = null; setTimeout(openPort, 3000); });
+  }
+  function closePort() {
+    if (!port) return;
+    try { port.disconnect(); } catch (_) { /* もう切れている */ }
+    port = null;
+  }
+
   // ---- 重なる部品を隠す ----
   // Google の画面は人や時期で作りが違う（ログイン中は挨拶文や提案ボタンが出る）。名前に頼らず、
   // 時計〜ボタンの範囲に重なって見えている Google の部品を探して隠す。右上の部品と検索候補は残す。
@@ -419,10 +598,14 @@
     }
     decoSvg.style.left = left + 'px';
     decoSvg.style.top = topY + 'px';
+
+    // 帯は、検索窓の飾りやボタンと重なるほど画面が低いときは出さない。
+    layoutBand(buttons.hidden ? r.bottom + 34 * s : buttons.getBoundingClientRect().bottom);
   }
 
   function applyMotion() {
     stage.classList.toggle('still', !motionOn());
+    startTicker(false);
   }
 
   // ---- 表示する／外す ----
@@ -448,12 +631,15 @@
     sweeps = [0, 300, 1000, 2500, 5000].map((ms) => setTimeout(hideOverlaps, ms));
     loadBookmarks();
     send({ type: 'ensure-fresh' });
+    openPort();
   }
 
   function unmount() {
     clearTimeout(timer);
     clearInterval(watcher);
     sweeps.forEach(clearTimeout);
+    closePort();
+    renderBand(null);
     if (observer) observer.disconnect();
     command.active = null;
     command.items = [];
@@ -479,7 +665,8 @@
   reduceMotion.addEventListener('change', applyMotion);
   // 別のタブから戻ってきたとき、時計と残り時間をすぐ合わせ直す。
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && host.isConnected) { clearTimeout(timer); tick(); }
+    if (document.visibilityState === 'visible' && host.isConnected) { clearTimeout(timer); tick(); openPort(); }
+    else closePort();
   });
 
   safely(() => chrome.storage.onChanged.addListener((changes, area) => {
@@ -489,7 +676,10 @@
     if (changes.icalSet) state.configured = changes.icalSet.newValue === true;
     if (changes.calendar) state.calendar = changes.calendar.newValue || null;
     if (changes.calendar || changes.icalSet) renderCountdown();
+    if (changes.tickerSpeed) state.settings.tickerSpeed = changes.tickerSpeed.newValue || 'normal';
+    if (changes.tickerScroll) state.settings.tickerScroll = changes.tickerScroll.newValue !== false;
     if (changes.animate) applyMotion();
+    else if (changes.tickerSpeed || changes.tickerScroll) startTicker(false);
     if (changes.folderName || changes.bookmarksRev) loadBookmarks();
   }));
 

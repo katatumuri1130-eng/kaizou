@@ -19,6 +19,8 @@
   .row input[type=text], .row input[type=password] { flex: 1; }
   button { font: inherit; font-size: 13px; color: #F2F2F2; background: rgba(255, 255, 255, .06); border: 1px solid #878787; padding: 6px 14px; cursor: pointer; white-space: nowrap; }
   button:hover { background: rgba(255, 255, 255, .16); }
+  select { font: inherit; font-size: 14px; color: #F2F2F2; background: #1f1f1f; border: 1px solid #878787; padding: 6px 10px; border-radius: 0; }
+  code { font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; word-break: break-all; user-select: all; }
   input[type=checkbox] { accent-color: #B3B3B3; width: 16px; height: 16px; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 12px; }
   dt { color: #B3B3B3; } dd { margin: 0; }
@@ -64,9 +66,40 @@
   <label class="row"><input type="checkbox" id="animate"> <span>開いたときに、茨が伸びて薔薇が開く動きを出す</span></label>
 </div>
 
+<h2>Spotify の曲名（画面の一番下の帯）</h2>
+<div class="field">
+  <label class="name" for="spotifyClientId">Client ID</label>
+  <input type="text" id="spotifyClientId" autocomplete="off" spellcheck="false" placeholder="32桁の英数字">
+  <div class="hint">Spotify の開発者ページで作ったアプリの Client ID を貼ります（Client Secret は使いません）。</div>
+  <div class="warn" id="clientIdHint" hidden>Client ID は32桁の英数字です。保存していません。</div>
+</div>
+<dl>
+  <dt>戻り先のURL</dt><dd><code id="redirectUri"></code></dd>
+  <dt>接続の状態</dt><dd id="spotifyState"></dd>
+</dl>
+<div class="row">
+  <button type="button" id="spotifyConnect">接続する</button>
+  <button type="button" id="spotifyDisconnect">接続を解除する</button>
+</div>
+<div class="hint">「戻り先のURL」は、Spotify の開発者ページの Redirect URIs にそのまま登録します。接続は約半年で切れるので、切れたらもう一度「接続する」を押してください。</div>
+<div class="warn" id="spotifyError" role="alert" hidden></div>
+<div class="field" style="margin-top: 20px">
+  <label class="name" for="tickerSpeed">曲名が流れる速さ</label>
+  <select id="tickerSpeed">
+    <option value="slow">ゆっくり</option>
+    <option value="normal">ふつう</option>
+    <option value="fast">はやい</option>
+  </select>
+</div>
+<div class="field">
+  <label class="row"><input type="checkbox" id="tickerScroll"> <span>曲名を流す（オフにすると、止めたまま表示します）</span></label>
+  <div class="hint">「開いたときの動き」がオフのとき、または Mac の「視差効果を減らす」がオンのときは、ここがオンでも流さずに表示します。</div>
+</div>
+
 <div id="saved" role="status"></div>
 </main>
 <script src="lib/core.js"></script>
+<script src="lib/spotify-core.js"></script>
 <script src="options.js"></script>
 </body>
 </html>

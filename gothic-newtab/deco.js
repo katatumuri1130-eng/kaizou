@@ -152,7 +152,12 @@
     return svg;
   }
 
-  const api = { build, thornLine, mapper };
+  /** 流れる曲名の区切りに置く、小さな薔薇。 */
+  function mark(size = 14) {
+    return node('svg', { class: 'sep', width: round(size * 46 / 45), height: size, viewBox: '-25 -21 46 45', 'aria-hidden': 'true' }, SHAPES.rose);
+  }
+
+  const api = { build, thornLine, mapper, mark };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RGDeco = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

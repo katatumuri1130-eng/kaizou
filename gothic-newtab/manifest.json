@@ -1,19 +1,23 @@
 {
   "manifest_version": 3,
   "name": "薔薇と茨の新しいタブ",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzGvfRm6+yCqsJyPJ3u1qLUpC4zwooqA189ivhD3lMgy4nb5nEeBFPF2iOdZ91LOhuWsRNreHFIiTTrBTqcqTrqNeVPsN9Z7VKrK9jEWn5OoiNxX/7dY7jvqRDQ+YL2i0crLJmBVgbM5cRPLwQ7n1e+WoNnD9GfEezGnzA5Pghs1GFwQjW+ah917LEPVkL0g65OCjkYpwH6extGycivAtZxx0mY45TD5IR5Ma/xciscqWvtyhAjImTD+Kvbq5wWfwTE/tPmikUX7YVMLIqAD9c8xGIkBaTUz00TkDxOGuLf53hLIVRmIEBw2+aUJUpCbnTMhNeymdlGWbNaYX9uVblQIDAQAB",
   "minimum_chrome_version": "104",
-  "description": "google.com のトップページを白とグレーのゴシック調に変え、時計・予定のカウントダウン・ブックマークのボタンを置きます。",
+  "description": "google.com のトップページを白とグレーのゴシック調に変え、時計・予定のカウントダウン・ブックマークのボタン・Spotify の曲名を置きます。",
   "permissions": [
     "storage",
     "alarms",
     "bookmarks",
     "tabGroups",
-    "favicon"
+    "favicon",
+    "identity"
   ],
   "host_permissions": [
     "https://www.google.com/*",
-    "https://calendar.google.com/*"
+    "https://calendar.google.com/*",
+    "https://api.spotify.com/*",
+    "https://accounts.spotify.com/*"
   ],
   "background": {
     "service_worker": "background.js",
@@ -41,6 +45,7 @@
         "https://www.google.com/webhp*"
       ],
       "js": [
+        "lib/spotify-core.js",
         "fonts/fonts.js",
         "deco.js",
         "content.js"

@@ -60,6 +60,62 @@
   $('folderName').addEventListener('input', (e) => save({ folderName: e.target.value.trim() || core.DEFAULT_SETTINGS.folderName }));
   $('animate').addEventListener('change', (e) => save({ animate: e.target.checked }));
   $('refresh').addEventListener('click', refresh);
+
+  // ---- Spotify ----
+  const spotifyCore = globalThis.RGSpotifyCore;
+  const SPOTIFY_ERRORS = {
+    'client-id': 'Client ID が正しくないようです。Spotify の開発者ページの値を確かめてください。',
+    denied: '接続を取りやめました。',
+    state: '接続の途中でやり直しが必要になりました。もう一度「接続する」を押してください。',
+    network: 'Spotify に接続できませんでした。',
+    token: 'Spotify から接続を断られました。戻り先のURLの登録を確かめてください。',
+    unknown: '接続できませんでした。',
+  };
+  const day = (ms) => { const d = new Date(ms); return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`; };
+  function showSpotify(status) {
+    const s = status || { state: 'none' };
+    const connected = s.state === 'connected';
+    $('spotifyState').textContent = connected
+      ? `接続しています（${day(s.since || s.at)} に接続。${day((s.since || s.at) + 180 * 86400000)} ごろに接続し直しが必要）`
+      : s.state === 'expired' ? '接続が切れました。もう一度「接続する」を押してください' : '未接続';
+    $('spotifyDisconnect').hidden = !connected;
+  }
+  const showSpotifyError = (code) => {
+    $('spotifyError').hidden = !code;
+    $('spotifyError').textContent = code ? SPOTIFY_ERRORS[code] || SPOTIFY_ERRORS.unknown : '';
+  };
+  $('spotifyClientId').value = stored.spotifyClientId || '';
+  $('redirectUri').textContent = chrome.identity.getRedirectURL();
+  $('tickerSpeed').value = spotifyCore.SPEEDS[stored.tickerSpeed] ? stored.tickerSpeed : 'normal';
+  $('tickerScroll').checked = stored.tickerScroll !== false;
+  showSpotify(stored.spotifyStatus);
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && changes.spotifyStatus) showSpotify(changes.spotifyStatus.newValue);
+  });
+
+  $('spotifyClientId').addEventListener('input', async (e) => {
+    const id = e.target.value.trim();
+    const ok = id === '' || spotifyCore.isClientId(id);
+    $('clientIdHint').hidden = ok;
+    if (ok) await save({ spotifyClientId: id });
+  });
+  $('tickerSpeed').addEventListener('change', (e) => save({ tickerSpeed: e.target.value }));
+  $('tickerScroll').addEventListener('change', (e) => save({ tickerScroll: e.target.checked }));
+
+  // ログイン画面はこのページから開き、戻ってきたURLはそのまま裏側へ渡す（ここでは中身を扱わない）。
+  $('spotifyConnect').addEventListener('click', async () => {
+    showSpotifyError('');
+    const started = await chrome.runtime.sendMessage({ type: 'spotify-begin' }).catch(() => null);
+    if (!started || !started.ok) return showSpotifyError((started && started.error) || 'unknown');
+    let redirect = '';
+    try { redirect = await chrome.identity.launchWebAuthFlow({ url: started.url, interactive: true }); } catch (_) { /* 閉じた・拒否した */ }
+    const result = await chrome.runtime.sendMessage({ type: 'spotify-finish', redirect }).catch(() => null);
+    if (!result || !result.ok) showSpotifyError((result && result.error) || 'unknown');
+  });
+  $('spotifyDisconnect').addEventListener('click', async () => {
+    showSpotifyError('');
+    await chrome.runtime.sendMessage({ type: 'spotify-disconnect' }).catch(() => null);
+  });
   $('showUrl').addEventListener('click', () => {
     const hidden = $('icalUrl').type === 'password';
     $('icalUrl').type = hidden ? 'text' : 'password';

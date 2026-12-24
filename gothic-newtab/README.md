@@ -8,6 +8,7 @@
 - 薔薇と茨で飾った検索窓（Google 本来の検索窓と検索候補はそのまま使えます）
 - ブックマークの「新しいタブ」フォルダから作る、サイトとタブグループのボタン
 - 検索窓のコマンド（`g ` でタブグループを開く、`x ` で閉じる）
+- 画面の一番下に、Spotify で再生中の曲名が流れる帯（音は Spotify アプリから出したまま）
 
 対象は `https://www.google.com/` と `/webhp` だけです。検索結果ページには何もしません。
 
@@ -27,7 +28,43 @@
 | 開いたときの動き | 茨が伸びて薔薇が開く動きのオン・オフ |
 | 最終取得時刻／取得エラー | カウントダウンが合わないときの確認用。「今すぐ取得」で取り直せます |
 
-設定はすべてこの Chrome の中（chrome.storage.local）だけに保存します。
+| Spotify の Client ID／接続 | 下の「Spotify の帯」を参照 |
+| 曲名が流れる速さ／流す・止めたまま表示 | 帯の曲名の動き |
+
+設定はすべてこの Chrome の中だけに保存します（chrome.storage.local。Spotify の認証の情報だけは、google.com のページ側から読めない拡張機能専用の保管場所）。
+
+## Spotify の帯
+
+Spotify で曲を再生している間、画面の一番下に帯が出て、左端にジャケット、その右に「曲名 ― アーティスト名」が流れます。
+曲名かジャケットを押すと、Spotify アプリでその曲を開きます。Mac のアプリでも、スマホなど別の機器でも、再生中なら同じように出ます。
+Spotify が動いていない、未接続、再生する曲がない、取得できないときは、帯ごと出ません。
+
+### 最初の準備（1回だけ）
+
+Spotify Premium が必要です。
+
+1. <https://developer.spotify.com/dashboard> を開き、Spotify のアカウントでログインする
+2. 「Create app」を押して、次のとおり入力する
+   - App name：`Rose New Tab`（「Spotify」という語は入れられません）
+   - App description：`Shows the current track on my new tab page`
+   - Redirect URIs：`https://akaeodbpoangjgibelckifddpggikbhh.chromiumapp.org/` を入れて「Add」
+   - 使う API を聞かれたら「Web API」だけに印を付ける
+   - 規約に同意して「Save」
+3. 出てきた画面の「Client ID」をコピーする（Client Secret は使いません。どこにも貼らないでください）
+4. 拡張機能のオプション画面の「Client ID」に貼り、「接続する」を押す
+5. Spotify の画面で内容を確かめて「同意する」を押す。オプション画面が「接続しています」になれば完了
+
+接続は、Spotify の決まりで約半年（180日）で切れます。切れたら、オプション画面でもう一度「接続する」を押してください。
+
+### 決まりごと
+
+- 使う権限は「再生状態の読み取り」「再生の操作」「お気に入りの読み取り・書き込み」の4つだけです
+- 聴いた曲の履歴は保存しません（今の1曲を一時的に持つだけ）
+- Spotify への問い合わせは、新しいタブが見えている間だけ、約5秒おき（一時停止中・停止中は約10秒おき）。新しいタブを何枚開いても1か所にまとめます
+- Spotify から「回数が多すぎる」と返ったら、指示された時間だけ待ちます
+- ジャケットと Spotify のアイコンは、Spotify のデザインガイドラインに従っています（ジャケットは色を変えない・切り抜かない・上に何も重ねない・角は4px。アイコンは白で21px以上）
+- 画面が低くて検索窓やボタンと重なるときは、帯を隠します
+- Google の画面の左に縦の列（サイドバー）が出ているときは、帯はその右から始まります
 
 ## ブックマークの作り方
 
@@ -93,6 +130,11 @@ Google が作りを変えて、消えるはずの部品が出てきたり、検�
 | favicon | サイトのボタンのアイコン |
 | https://www.google.com/* | トップページの見た目の変更 |
 | https://calendar.google.com/* | iCal の取得 |
+| identity | Spotify のログイン画面を出し、結果を受け取る |
+| https://api.spotify.com/* | 再生中の曲の取得と操作 |
+| https://accounts.spotify.com/* | Spotify との接続と、その更新 |
+
+拡張機能の ID は `akaeodbpoangjgibelckifddpggikbhh` に固定してあります（`manifest.json` の `key`）。フォルダの場所を変えても、Spotify に登録した戻り先のURLは変わりません。
 
 ## 中身
 
@@ -100,9 +142,11 @@ Google が作りを変えて、消えるはずの部品が出てきたり、検�
 | --- | --- |
 | `selectors.js` | Google の部品の指定（壊れたらここを直す） |
 | `early.js` | 描画前に、部品の消し込みと検索窓の見た目を当てる |
-| `content.js` | 時計、カウントダウン、ボタン、コマンド候補、配置 |
+| `content.js` | 時計、カウントダウン、ボタン、コマンド候補、Spotify の帯、配置 |
 | `deco.js` | 薔薇と茨の装飾（`reference/` の見本 第5版が元） |
 | `background.js` | 予定の取得、ブックマーク、タブグループ |
+| `lib/spotify.js` | Spotify との接続と問い合わせ（拡張機能の裏側だけで動く） |
+| `lib/spotify-core.js` | Spotify の応答から帯の内容を作る部分など |
 | `lib/core.js` | 時刻や残り時間の表記、出す予定の選び方など |
 | `lib/events.js` | iCal の読み取り（繰り返し、除外日、個別変更、タイムゾーン） |
 | `options.html` / `options.js` | オプション画面 |
@@ -118,3 +162,4 @@ TZ=Asia/Tokyo node --test --test-timeout=120000 "gothic-newtab/tests/*.test.*"
 ```
 
 Playwright と Chromium が必要です。google.com は `tests/google-fixture.html` の模擬ページで代用しています。
+Spotify との通信は作り物の応答に差し替えており、本物の Spotify には接続しません。

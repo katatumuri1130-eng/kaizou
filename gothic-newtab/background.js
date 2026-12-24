@@ -2,6 +2,7 @@
 // 画面（content.js）とオプション画面からはメッセージで呼ばれる。
 import './lib/core.js';
 import { readEvents } from './lib/events.js';
+import { spotify } from './lib/spotify.js';
 
 const core = globalThis.RGCore;
 const ALARM = 'refresh-calendar';
@@ -170,10 +171,20 @@ const handlers = {
   'open-options': () => chrome.runtime.openOptionsPage(),
 };
 
+// Spotify との接続・解除は、この拡張機能のオプション画面からだけ受ける（google.com 側からは受けない）。
+// 失敗の理由は短い記号だけを返す（認証の情報は返さない）。
+const guarded = (run) => (m) => run(m).catch((error) => ({ ok: false, error: String((error && error.code) || 'unknown') }));
+const privileged = {
+  'spotify-begin': guarded(async (m) => ({ ok: true, ...(await spotify.begin()) })),
+  'spotify-finish': guarded((m) => spotify.finish(String(m.redirect || ''))),
+  'spotify-disconnect': guarded(async () => { await spotify.disconnect(); return { ok: true }; }),
+};
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // この拡張機能自身の画面からの要求だけ受ける。
   if (sender.id !== chrome.runtime.id) return false;
-  const handler = message && handlers[message.type];
+  const own = sender.origin === self.location.origin;
+  const handler = message && (handlers[message.type] || (own ? privileged[message.type] : null));
   if (!handler) return false;
   Promise.resolve().then(() => handler(message, sender)).then((result) => sendResponse(result === undefined ? null : result), () => sendResponse(null));
   return true;

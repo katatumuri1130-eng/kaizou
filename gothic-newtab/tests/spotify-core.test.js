@@ -45,7 +45,7 @@ test('Client ID は32桁の英数字だけ受け付ける', () => {
 test('再生状態から、帯に出す内容を作る', () => {
   assert.deepEqual(sp.viewOf(player()), {
     uri: 'spotify:track:AAA111', title: '夜に駆ける', by: 'YOASOBI', art: 'https://i.scdn.co/image/small', playing: true,
-    can: { toggle: true, next: true, prev: true },
+    can: { toggle: true, next: true, prev: true }, liked: null,
   });
   assert.equal(sp.viewOf(player({ is_playing: false })).playing, false);
   assert.equal(sp.viewOf(player({}, { artists: [{ name: 'A' }, { name: 'B' }] })).by, 'A, B');
@@ -83,6 +83,7 @@ test('Spotify 側で禁止されている操作は、できない印を付ける
 
 test('回数制限（429）：指示された秒数だけ待つ。指示がなければ1秒、割り当て超過で指示がなければ1分', () => {
   assert.equal(sp.retryAfterMs('7', false), 7000);
+  assert.equal(sp.retryAfterMs('0', false), 1000, '「0秒」でも、続けざまには問い合わせない');
   assert.equal(sp.retryAfterMs(null, false), 1000);
   assert.equal(sp.retryAfterMs('abc', false), 1000);
   assert.equal(sp.retryAfterMs(null, true), 60000);
@@ -104,4 +105,21 @@ test('操作は、決めた4つだけを Spotify の決まった宛先に送る'
   assert.deepEqual(sp.commandRequest('prev'), { method: 'POST', path: '/me/player/previous' });
   assert.equal(sp.commandRequest('volume'), null);
   assert.equal(sp.commandRequest('constructor'), null);
+});
+
+test('お気に入り：追加・解除・確認は /me/library を使う（廃止された /me/tracks は使わない）', () => {
+  const uri = 'spotify:track:AAA111';
+  assert.deepEqual(sp.libraryRequest('add', uri), { method: 'PUT', path: '/me/library?uris=spotify%3Atrack%3AAAA111' });
+  assert.deepEqual(sp.libraryRequest('remove', uri), { method: 'DELETE', path: '/me/library?uris=spotify%3Atrack%3AAAA111' });
+  assert.deepEqual(sp.libraryRequest('check', uri), { method: 'GET', path: '/me/library/contains?uris=spotify%3Atrack%3AAAA111' });
+  assert.equal(sp.libraryRequest('add', 'spotify:track:AAA111,spotify:track:B'), null, '1曲ずつ。決まった形のURIだけ');
+  assert.equal(sp.libraryRequest('add', 'https://example.com/'), null);
+  assert.equal(sp.libraryRequest('delete-all', uri), null);
+});
+
+test('お気に入りの知らせ：曲は「お気に入りの曲」、ポッドキャストは「マイエピソード」', () => {
+  assert.equal(sp.likedMessage('spotify:track:A1', true), 'お気に入りの曲に追加しました');
+  assert.equal(sp.likedMessage('spotify:track:A1', false), 'お気に入りの曲から削除しました');
+  assert.equal(sp.likedMessage('spotify:episode:E1', true), 'マイエピソードに追加しました');
+  assert.equal(sp.likedMessage('spotify:episode:E1', false), 'マイエピソードから削除しました');
 });

@@ -170,6 +170,7 @@ const handlers = {
   'close-group': (m) => closeGroup(Number(m.id)),
   'open-options': () => chrome.runtime.openOptionsPage(),
   'spotify-command': (m) => spotify.command(String(m.action)),
+  'spotify-like': () => spotify.like(),
 };
 
 // Spotify との接続・解除は、この拡張機能のオプション画面からだけ受ける（google.com 側からは受けない）。

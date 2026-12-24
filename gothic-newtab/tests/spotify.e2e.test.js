@@ -32,7 +32,7 @@ const track = (over = {}, item = {}) => ({
 async function stubSpotify(player, poll = 250) {
   await ext.evalSW(([p, ms]) => {
     Object.assign(self.RGSpotify.tuning, { playing: ms, paused: ms, idle: ms });
-    self.__sp = { player: p, calls: [], tokenCalls: [], status: 200, retryAfter: null, tokenError: null, tokens: 0, commandStatus: 0, frozen: false };
+    self.__sp = { player: p, calls: [], tokenCalls: [], status: 200, retryAfter: null, tokenError: null, tokens: 0, commandStatus: 0, frozen: false, liked: [], containsStatus: 0 };
     self.fetch = async (url, init = {}) => {
       const s = self.__sp;
       url = String(url);
@@ -49,6 +49,16 @@ async function stubSpotify(player, poll = 250) {
         if (s.status === 401 || s.expired === auth) return new Response('{}', { status: 401 });
         if (s.status !== 200) return new Response('{}', { status: s.status });
         if (url.includes('/me/player?')) return s.player ? new Response(JSON.stringify(s.player)) : new Response(null, { status: 204 });
+        // お気に入り：入っているかの確認、追加、解除
+        const uris = (new URL(url).searchParams.get('uris') || '').split(',');
+        if (url.includes('/me/library/contains?')) {
+          return s.containsStatus ? new Response('{}', { status: s.containsStatus }) : new Response(JSON.stringify(uris.map((u) => s.liked.includes(u))));
+        }
+        if (url.includes('/me/library?') && !s.commandStatus) {
+          if (init.method === 'PUT') s.liked.push(...uris);
+          if (init.method === 'DELETE') s.liked = s.liked.filter((u) => !uris.includes(u));
+          return new Response(null, { status: 200 });
+        }
         // 操作：本物と同じように再生状態を変える（frozen のときは、Spotify 側の反映が遅れている状況をまねて変えない）
         if (s.commandStatus) return new Response(JSON.stringify({ error: { status: s.commandStatus } }), { status: s.commandStatus });
         if (!s.frozen && s.player) {
@@ -79,6 +89,7 @@ async function connect({ answer = 'allow' } = {}) {
       const q = new URL(url).searchParams;
       if (how === 'deny') return `${q.get('redirect_uri')}?error=access_denied&state=${q.get('state')}`;
       if (how === 'close') throw new Error('The user did not approve access.');
+      if (how === 'slow') await new Promise((r) => setTimeout(r, 400));
       return `${q.get('redirect_uri')}?code=CODE1&state=${q.get('state')}`;
     };
   }, answer);
@@ -441,8 +452,88 @@ test('Googleの画面の左に縦長の列があるときは、帯をその右�
   await page.close();
 });
 
+// ---- 裏側が休んでも困らないための決まり ----
+const stats = () => sp(() => self.RGSpotify.stats());
+
+test('見えている新しいタブは、裏側が休まないよう定期的に合図を送る', async () => {
+  await fresh(track());
+  await sp(() => { self.RGSpotify.tuning.ping = 150; });
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band', { state: 'visible' });
+  const before = (await stats()).pings;
+  await page.waitForTimeout(1000);
+  const sentPings = (await stats()).pings - before;
+  assert.ok(sentPings >= 3, `1秒・150ms間隔なら数回届く（実際 ${sentPings} 回）`);
+  await page.close();
+  await sp(() => { self.RGSpotify.tuning.ping = 20000; });
+});
+
+test('未接続のときは、裏側とのつながりを閉じておく（むだに起こさない）。接続したらつなぎ直す', async () => {
+  await fresh(track());
+  const page = await openTop();
+  assert.ok(await until(async () => (await stats()).ports === 0), '未接続ならつながない');
+  await page.waitForTimeout(500);
+  assert.equal((await stats()).ports, 0);
+  await connected();
+  assert.ok(await until(async () => (await stats()).ports === 1), '接続したらつなぐ');
+  assert.ok(await until(() => bandVisible(page)));
+  await page.close();
+});
+
+test('回数制限の待ち時間は、裏側が休んでも忘れないように控えておく。「0秒待て」でも続けざまには問い合わせない', async () => {
+  await fresh(track());
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band', { state: 'visible' });
+  await sp(() => { self.__sp.status = 429; self.__sp.retryAfter = 0; });
+  await until(() => sp(() => self.__sp.calls.some((c) => c.status === 429)));
+  const mark = await sp(() => self.__sp.calls.length);
+  await page.waitForTimeout(1500);
+  const made = (await sp(() => self.__sp.calls.length)) - mark;
+  assert.ok(made <= 2, `1.5秒で多くても2回（実際 ${made} 回）`);
+  await sp(() => { self.__sp.retryAfter = 60; });
+  assert.ok(await until(() => sp(async () => ((await chrome.storage.session.get('spotifyBlockedUntil')).spotifyBlockedUntil || 0) > Date.now() + 50000), 4000));
+  await page.close();
+});
+
+test('Spotify 側のアプリが消されたなどで更新を断られたら、「接続が切れました」にして問い合わせをやめる', async () => {
+  await fresh(track());
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band', { state: 'visible' });
+  await sp(() => { self.__sp.expired = 'Bearer ACCESS-1'; self.__sp.tokenError = 'invalid_client'; });
+  assert.ok(await until(async () => ((await ext.get()).spotifyStatus || {}).state === 'expired'));
+  assert.ok(await until(async () => !(await bandVisible(page))));
+  await page.close();
+});
+
+test('「接続する」を続けて押しても、接続は1回だけ行う', async () => {
+  await fresh(track());
+  const page = await connect({ answer: 'slow' });
+  await page.click('#spotifyConnect', { force: true }).catch(() => {});
+  assert.ok(await until(async () => (await page.textContent('#spotifyState')).startsWith('接続しています')));
+  assert.equal(await page.isVisible('#spotifyError'), false);
+  assert.equal((await sp(() => self.__sp.tokenCalls)).length, 1);
+  assert.equal(await page.isEnabled('#spotifyConnect'), true, '終わったらまた押せる');
+  await page.close();
+});
+
+test('ページ側のスクリプトが作った偽のクリックでは、操作しない', async () => {
+  await fresh(track());
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band .unit');
+  await hoverBand(page);
+  await until(async () => !(await page.locator(R + '.band .controls button.like').evaluate((el) => el.hidden)));
+  await page.evaluate(() => { for (const b of document.querySelector('#rg-root').shadowRoot.querySelectorAll('.band .controls button')) b.click(); });
+  await page.waitForTimeout(500);
+  assert.deepEqual(await commands(), []);
+  await page.close();
+});
+
 // ---- 操作ボタン ----
-const commands = () => sp(() => self.__sp.calls.filter((c) => !c.path.startsWith('/me/player?')).map((c) => c.method + ' ' + c.path));
+const commands = () => sp(() => self.__sp.calls.filter((c) => c.method !== 'GET').map((c) => c.method + ' ' + c.path));
 const control = (page, name) => page.locator(`${R}.band .controls button[data-action="${name}"]`);
 const controlsShown = (page) => page.locator(R + '.band .controls').evaluate((el) => getComputedStyle(el).opacity === '1' && getComputedStyle(el).pointerEvents !== 'none');
 const title = (page) => page.locator(R + '.band .run .t').first().textContent();
@@ -463,7 +554,7 @@ test('マウスを乗せると、帯の右側に ⏮ ⏯ ⏭ が細い線のア�
   const band = await page.locator(R + '.band').boundingBox();
   const next = await control(page, 'next').boundingBox();
   assert.ok(next.x > band.width * 0.7, '帯の右側');
-  const paint = await page.locator(R + '.band .controls button svg path').evaluateAll((els) => els.map((e) => [getComputedStyle(e).fill, getComputedStyle(e).stroke, parseFloat(getComputedStyle(e).strokeWidth)]));
+  const paint = await page.locator(R + '.band .controls button:not(.like) svg path').evaluateAll((els) => els.map((e) => [getComputedStyle(e).fill, getComputedStyle(e).stroke, parseFloat(getComputedStyle(e).strokeWidth)]));
   for (const [fill, stroke, width] of paint) { assert.equal(fill, 'none'); assert.equal(stroke, 'rgb(242, 242, 242)'); assert.ok(width <= 1.5); }
   // ジャケットの上には何も重ねない
   const art = await page.locator(R + '.band .art img').boundingBox();
@@ -554,6 +645,100 @@ test('操作の結果は、開いているほかの新しいタブにもすぐ�
   await control(page, 'toggle').click();
   assert.ok(await until(() => other.locator(R + '.band').evaluate((el) => el.classList.contains('paused')), 1500));
   await other.close();
+  await page.close();
+});
+
+// ---- いいね（お気に入り） ----
+const like = (page) => page.locator(R + '.band .controls button.like');
+const likeState = (page) => like(page).evaluate((el) => ({
+  hidden: el.hidden, label: el.getAttribute('aria-label'), pressed: el.getAttribute('aria-pressed'), icon: el.dataset.state,
+  fill: [...el.querySelectorAll('path')].map((p) => getComputedStyle(p).fill),
+}));
+const containsCalls = () => sp(() => self.__sp.calls.filter((c) => c.path.startsWith('/me/library/contains')).map((c) => c.path));
+const AAA = 'spotify%3Atrack%3AAAA111';
+
+test('いいね：まだの曲は「＋」、押すとすぐ「済み」に変わり、Spotify のお気に入りに追加する。もう一度押すと解除する', async () => {
+  await fresh(track());
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band .unit');
+  await hoverBand(page);
+  assert.ok(await until(async () => !(await likeState(page)).hidden), 'お気に入りかどうかが分かったら出す');
+  assert.deepEqual(await likeState(page), { hidden: false, label: 'お気に入りに追加', pressed: 'false', icon: 'like', fill: ['rgb(255, 255, 255)', 'rgb(255, 255, 255)'] });
+  assert.deepEqual(await containsCalls(), ['/me/library/contains?uris=' + AAA], '確認は /me/library/contains で');
+
+  await sp(() => { self.__sp.frozen = true; });
+  await like(page).click();
+  assert.ok(await until(async () => (await likeState(page)).pressed === 'true', 400), 'すぐ変わる');
+  assert.deepEqual(await likeState(page), { hidden: false, label: 'お気に入りから削除', pressed: 'true', icon: 'liked', fill: ['rgb(255, 255, 255)'] });
+  assert.equal(await page.locator(R + '.band .note').textContent(), 'お気に入りの曲に追加しました');
+  assert.ok(await until(async () => (await commands()).length === 1));
+  assert.deepEqual(await commands(), ['PUT /me/library?uris=' + AAA]);
+  assert.deepEqual(await sp(() => self.__sp.liked), ['spotify:track:AAA111']);
+
+  await like(page).click();
+  assert.ok(await until(async () => (await likeState(page)).pressed === 'false', 400));
+  assert.equal(await page.locator(R + '.band .note').textContent(), 'お気に入りの曲から削除しました');
+  assert.ok(await until(async () => (await commands()).length === 2));
+  assert.equal((await commands())[1], 'DELETE /me/library?uris=' + AAA);
+  assert.deepEqual(await sp(() => self.__sp.liked), []);
+  assert.equal(await sp(() => self.__sp.calls.some((c) => c.path.startsWith('/me/tracks'))), false, '廃止された /me/tracks は使わない');
+  await page.close();
+});
+
+test('いいね：もうお気に入りに入っている曲は、最初から「済み」で出す。曲が変わったら確かめ直す', async () => {
+  await fresh(track());
+  await sp(() => { self.__sp.liked = ['spotify:track:AAA111']; });
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band .unit');
+  await hoverBand(page);
+  assert.ok(await until(async () => (await likeState(page)).pressed === 'true'));
+  await page.waitForTimeout(1200);
+  assert.equal((await containsCalls()).length, 1, '同じ曲の間は、確認を毎回はしない');
+  await setPlayer(track({}, { name: '群青', uri: 'spotify:track:CCC333' }));
+  assert.ok(await until(async () => (await likeState(page)).pressed === 'false'));
+  assert.deepEqual(await containsCalls(), ['/me/library/contains?uris=' + AAA, '/me/library/contains?uris=spotify%3Atrack%3ACCC333']);
+  await page.close();
+});
+
+test('いいね：失敗したら元に戻して短く知らせる', async () => {
+  await fresh(track());
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band .unit');
+  await hoverBand(page);
+  await until(async () => !(await likeState(page)).hidden);
+  await sp(() => { self.__sp.commandStatus = 403; });
+  await like(page).click();
+  assert.ok(await until(async () => (await page.locator(R + '.band .note').textContent()) === '変更できませんでした'));
+  assert.equal((await likeState(page)).pressed, 'false', '元に戻す');
+  await page.close();
+});
+
+test('いいね：お気に入りかどうかを確かめられないときは、ボタンを出さない（ほかの操作は使える）', async () => {
+  await fresh(track());
+  await sp(() => { self.__sp.containsStatus = 500; });
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band .unit');
+  await hoverBand(page);
+  await page.waitForTimeout(600);
+  assert.equal((await likeState(page)).hidden, true);
+  assert.equal(await control(page, 'toggle').isVisible(), true);
+  await page.close();
+});
+
+test('いいね：ポッドキャストは「マイエピソード」への追加として知らせる', async () => {
+  await fresh(track({}, { type: 'episode', uri: 'spotify:episode:EEE1', name: '第1回', artists: undefined, album: undefined, images: [{ url: 'https://i.scdn.co/image/small', width: 64 }], show: { name: '番組' } }));
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band .unit');
+  await hoverBand(page);
+  await until(async () => !(await likeState(page)).hidden);
+  await like(page).click();
+  assert.ok(await until(async () => (await page.locator(R + '.band .note').textContent()) === 'マイエピソードに追加しました'));
+  assert.deepEqual(await commands(), ['PUT /me/library?uris=spotify%3Aepisode%3AEEE1']);
   await page.close();
 });
 

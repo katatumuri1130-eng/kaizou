@@ -53,6 +53,7 @@
     return {
       uri: item.uri, title: String(item.name || ''), by, art: pickArt(images), playing,
       can: { toggle: !(playing ? no.pausing : no.resuming), next: !no.skipping_next, prev: !no.skipping_prev },
+      liked: null, // お気に入りに入っているか。分かるまでは null
     };
   }
 
@@ -61,7 +62,7 @@
   /** 429 のとき、次に問い合わせてよくなるまでの時間（ミリ秒）。 */
   function retryAfterMs(header, quota) {
     const seconds = header === null || header === undefined || header === '' ? NaN : Number(header);
-    if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.max(seconds * 1000, 1000); // 「0秒」でも続けざまには問い合わせない
     return quota ? 60000 : 1000;
   }
 
@@ -77,7 +78,23 @@
   ]);
   const commandRequest = (action) => (COMMANDS.has(action) ? { ...COMMANDS.get(action) } : null);
 
-  const api = { commandRequest, SCOPES, AUTH, TOKEN, API, SPEEDS, isClientId, authUrl, readRedirect, pickArt, viewOf, tickerText, retryAfterMs, loopMs };
+  // お気に入り（いいね）：追加・解除・確認。2026年2月に廃止された /me/tracks ではなく /me/library を使う。
+  const ITEM_URI = /^spotify:(track|episode):[A-Za-z0-9]+$/;
+  function libraryRequest(kind, uri) {
+    if (!ITEM_URI.test(uri || '')) return null;
+    const q = '?uris=' + encodeURIComponent(uri);
+    if (kind === 'add') return { method: 'PUT', path: '/me/library' + q };
+    if (kind === 'remove') return { method: 'DELETE', path: '/me/library' + q };
+    if (kind === 'check') return { method: 'GET', path: '/me/library/contains' + q };
+    return null;
+  }
+  // 押したときに出す知らせ（Spotify の決まり：追加・解除をことばでも伝える）
+  function likedMessage(uri, liked) {
+    const shelf = String(uri).startsWith('spotify:episode:') ? 'マイエピソード' : 'お気に入りの曲';
+    return liked ? `${shelf}に追加しました` : `${shelf}から削除しました`;
+  }
+
+  const api = { libraryRequest, likedMessage, commandRequest, SCOPES, AUTH, TOKEN, API, SPEEDS, isClientId, authUrl, readRedirect, pickArt, viewOf, tickerText, retryAfterMs, loopMs };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RGSpotifyCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

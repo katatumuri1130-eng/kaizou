@@ -103,14 +103,23 @@
   $('tickerScroll').addEventListener('change', (e) => save({ tickerScroll: e.target.checked }));
 
   // ログイン画面はこのページから開き、戻ってきたURLはそのまま裏側へ渡す（ここでは中身を扱わない）。
+  let connecting = false; // 続けて押されても、接続は1回だけ行う
   $('spotifyConnect').addEventListener('click', async () => {
-    showSpotifyError('');
-    const started = await chrome.runtime.sendMessage({ type: 'spotify-begin' }).catch(() => null);
-    if (!started || !started.ok) return showSpotifyError((started && started.error) || 'unknown');
-    let redirect = '';
-    try { redirect = await chrome.identity.launchWebAuthFlow({ url: started.url, interactive: true }); } catch (_) { /* 閉じた・拒否した */ }
-    const result = await chrome.runtime.sendMessage({ type: 'spotify-finish', redirect }).catch(() => null);
-    if (!result || !result.ok) showSpotifyError((result && result.error) || 'unknown');
+    if (connecting) return;
+    connecting = true;
+    $('spotifyConnect').disabled = true;
+    try {
+      showSpotifyError('');
+      const started = await chrome.runtime.sendMessage({ type: 'spotify-begin' }).catch(() => null);
+      if (!started || !started.ok) return showSpotifyError((started && started.error) || 'unknown');
+      let redirect = '';
+      try { redirect = await chrome.identity.launchWebAuthFlow({ url: started.url, interactive: true }); } catch (_) { /* 閉じた・拒否した */ }
+      const result = await chrome.runtime.sendMessage({ type: 'spotify-finish', redirect }).catch(() => null);
+      if (!result || !result.ok) showSpotifyError((result && result.error) || 'unknown');
+    } finally {
+      connecting = false;
+      $('spotifyConnect').disabled = false;
+    }
   });
   $('spotifyDisconnect').addEventListener('click', async () => {
     showSpotifyError('');

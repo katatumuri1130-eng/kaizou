@@ -68,7 +68,16 @@
   /** 幅 width(px) ぶん流れるのにかける時間（ミリ秒）。 */
   const loopMs = (width, speed) => Math.round((width / (SPEEDS[speed] || SPEEDS.normal)) * 1000);
 
-  const api = { SCOPES, AUTH, TOKEN, API, SPEEDS, isClientId, authUrl, readRedirect, pickArt, viewOf, tickerText, retryAfterMs, loopMs };
+  // 送ってよい操作はこの4つだけ。
+  const COMMANDS = new Map([
+    ['pause', { method: 'PUT', path: '/me/player/pause' }],
+    ['play', { method: 'PUT', path: '/me/player/play' }],
+    ['next', { method: 'POST', path: '/me/player/next' }],
+    ['prev', { method: 'POST', path: '/me/player/previous' }],
+  ]);
+  const commandRequest = (action) => (COMMANDS.has(action) ? { ...COMMANDS.get(action) } : null);
+
+  const api = { commandRequest, SCOPES, AUTH, TOKEN, API, SPEEDS, isClientId, authUrl, readRedirect, pickArt, viewOf, tickerText, retryAfterMs, loopMs };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RGSpotifyCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

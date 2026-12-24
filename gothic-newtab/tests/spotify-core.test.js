@@ -96,3 +96,12 @@ test('流れる速さは、曲名の長さに関係なく同じ（1周の時間�
   assert.ok(sp.loopMs(450, 'fast') < sp.loopMs(450, 'normal'));
   assert.equal(sp.loopMs(450, 'へん'), 10000, '知らない値は「ふつう」');
 });
+
+test('操作は、決めた4つだけを Spotify の決まった宛先に送る', () => {
+  assert.deepEqual(sp.commandRequest('pause'), { method: 'PUT', path: '/me/player/pause' });
+  assert.deepEqual(sp.commandRequest('play'), { method: 'PUT', path: '/me/player/play' });
+  assert.deepEqual(sp.commandRequest('next'), { method: 'POST', path: '/me/player/next' });
+  assert.deepEqual(sp.commandRequest('prev'), { method: 'POST', path: '/me/player/previous' });
+  assert.equal(sp.commandRequest('volume'), null);
+  assert.equal(sp.commandRequest('constructor'), null);
+});

@@ -32,7 +32,7 @@ const track = (over = {}, item = {}) => ({
 async function stubSpotify(player, poll = 250) {
   await ext.evalSW(([p, ms]) => {
     Object.assign(self.RGSpotify.tuning, { playing: ms, paused: ms, idle: ms });
-    self.__sp = { player: p, calls: [], tokenCalls: [], status: 200, retryAfter: null, tokenError: null, tokens: 0 };
+    self.__sp = { player: p, calls: [], tokenCalls: [], status: 200, retryAfter: null, tokenError: null, tokens: 0, commandStatus: 0, frozen: false };
     self.fetch = async (url, init = {}) => {
       const s = self.__sp;
       url = String(url);
@@ -49,6 +49,14 @@ async function stubSpotify(player, poll = 250) {
         if (s.status === 401 || s.expired === auth) return new Response('{}', { status: 401 });
         if (s.status !== 200) return new Response('{}', { status: s.status });
         if (url.includes('/me/player?')) return s.player ? new Response(JSON.stringify(s.player)) : new Response(null, { status: 204 });
+        // 操作：本物と同じように再生状態を変える（frozen のときは、Spotify 側の反映が遅れている状況をまねて変えない）
+        if (s.commandStatus) return new Response(JSON.stringify({ error: { status: s.commandStatus } }), { status: s.commandStatus });
+        if (!s.frozen && s.player) {
+          if (url.endsWith('/me/player/pause')) s.player.is_playing = false;
+          if (url.endsWith('/me/player/play')) s.player.is_playing = true;
+          if (url.endsWith('/me/player/next')) Object.assign(s.player.item, { name: '次の曲', uri: 'spotify:track:NEXT1' });
+          if (url.endsWith('/me/player/previous')) Object.assign(s.player.item, { name: '前の曲', uri: 'spotify:track:PREV1' });
+        }
         return new Response(null, { status: 200 });
       }
       throw new Error('unexpected request');
@@ -430,6 +438,122 @@ test('Googleの画面の左に縦長の列があるときは、帯をその右�
     document.body.append(side);
   });
   assert.ok(await until(async () => (await page.locator(R + '.band').boundingBox()).x === 250));
+  await page.close();
+});
+
+// ---- 操作ボタン ----
+const commands = () => sp(() => self.__sp.calls.filter((c) => !c.path.startsWith('/me/player?')).map((c) => c.method + ' ' + c.path));
+const control = (page, name) => page.locator(`${R}.band .controls button[data-action="${name}"]`);
+const controlsShown = (page) => page.locator(R + '.band .controls').evaluate((el) => getComputedStyle(el).opacity === '1' && getComputedStyle(el).pointerEvents !== 'none');
+const title = (page) => page.locator(R + '.band .run .t').first().textContent();
+async function hoverBand(page) {
+  await page.mouse.move(400, 780);
+  assert.ok(await until(() => controlsShown(page)));
+}
+
+test('マウスを乗せると、帯の右側に ⏮ ⏯ ⏭ が細い線のアイコンで出る。離すと消える', async () => {
+  await fresh(track());
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band .unit');
+  assert.equal(await controlsShown(page), false, '乗せるまでは出さない');
+  await hoverBand(page);
+  const labels = await page.locator(R + '.band .controls button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+  assert.deepEqual(labels.slice(0, 3), ['前の曲', '一時停止', '次の曲']);
+  const band = await page.locator(R + '.band').boundingBox();
+  const next = await control(page, 'next').boundingBox();
+  assert.ok(next.x > band.width * 0.7, '帯の右側');
+  const paint = await page.locator(R + '.band .controls button svg path').evaluateAll((els) => els.map((e) => [getComputedStyle(e).fill, getComputedStyle(e).stroke, parseFloat(getComputedStyle(e).strokeWidth)]));
+  for (const [fill, stroke, width] of paint) { assert.equal(fill, 'none'); assert.equal(stroke, 'rgb(242, 242, 242)'); assert.ok(width <= 1.5); }
+  // ジャケットの上には何も重ねない
+  const art = await page.locator(R + '.band .art img').boundingBox();
+  const controls = await page.locator(R + '.band .controls').boundingBox();
+  assert.ok(controls.x > art.x + art.width);
+  await page.mouse.move(400, 300);
+  assert.ok(await until(async () => !(await controlsShown(page))));
+  await page.close();
+});
+
+test('⏯：押したらすぐ表示を変え、Spotify に一時停止・再生を伝える。Spotify 側の反映が遅れても表示は戻さない', async () => {
+  await fresh(track());
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band .unit');
+  await hoverBand(page);
+  await sp(() => { self.__sp.frozen = true; });
+  await control(page, 'toggle').click();
+  assert.ok(await until(async () => (await control(page, 'toggle').getAttribute('aria-label')) === '再生', 400), 'すぐ変わる');
+  assert.equal(await page.locator(R + '.band').evaluate((el) => el.classList.contains('paused')), true);
+  assert.ok(await until(async () => (await commands()).length === 1));
+  assert.deepEqual(await commands(), ['PUT /me/player/pause']);
+  await page.waitForTimeout(1200); // この間の問い合わせは、まだ「再生中」と返ってくる
+  assert.equal(await control(page, 'toggle').getAttribute('aria-label'), '再生', '古い状態で上書きしない');
+  await sp(() => { self.__sp.frozen = false; self.__sp.player.is_playing = false; });
+  await control(page, 'toggle').click();
+  assert.ok(await until(async () => (await control(page, 'toggle').getAttribute('aria-label')) === '一時停止', 400));
+  assert.ok(await until(async () => (await commands()).length === 2));
+  assert.equal((await commands())[1], 'PUT /me/player/play');
+  await page.close();
+});
+
+test('⏭ ⏮：次の曲・前の曲へ移り、新しい曲名がすぐ出る（次の定期確認を待たない）', async () => {
+  await fresh(track());
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band .unit');
+  await sp(() => { Object.assign(self.RGSpotify.tuning, { playing: 8000, paused: 8000, idle: 8000 }); });
+  await page.waitForTimeout(400);
+  await hoverBand(page);
+  await control(page, 'next').click();
+  assert.ok(await until(async () => (await title(page)) === '次の曲 ― YOASOBI', 3000));
+  await control(page, 'prev').click();
+  assert.ok(await until(async () => (await title(page)) === '前の曲 ― YOASOBI', 3000));
+  assert.deepEqual(await commands(), ['POST /me/player/next', 'POST /me/player/previous']);
+  await page.close();
+});
+
+test('操作に失敗したら、表示を元に戻して短く知らせる', async () => {
+  await fresh(track());
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band .unit');
+  await hoverBand(page);
+  await sp(() => { self.__sp.commandStatus = 403; });
+  await control(page, 'toggle').click();
+  const note = page.locator(R + '.band .note');
+  assert.ok(await until(() => note.isVisible()));
+  assert.equal(await note.textContent(), '操作できませんでした');
+  assert.equal(await control(page, 'toggle').getAttribute('aria-label'), '一時停止', '元に戻す');
+  assert.equal(await page.locator(R + '.band').evaluate((el) => el.classList.contains('paused')), false);
+  assert.ok(await until(async () => !(await note.isVisible()), 6000), '知らせは数秒で消える');
+  await page.close();
+});
+
+test('Spotify 側でできない操作のボタンは、押せない状態にする', async () => {
+  await fresh(track({ actions: { disallows: { skipping_next: true } } }));
+  await connected();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band .unit');
+  await hoverBand(page);
+  assert.equal(await control(page, 'next').isDisabled(), true);
+  assert.equal(await control(page, 'prev').isDisabled(), false);
+  await control(page, 'next').click({ force: true });
+  await page.waitForTimeout(400);
+  assert.deepEqual(await commands(), []);
+  await page.close();
+});
+
+test('操作の結果は、開いているほかの新しいタブにもすぐ反映する', async () => {
+  await fresh(track());
+  await connected();
+  const other = await openTop();
+  const page = await openTop();
+  await page.waitForSelector(R + '.band .unit');
+  await other.waitForSelector(R + '.band .unit');
+  await hoverBand(page);
+  await control(page, 'toggle').click();
+  assert.ok(await until(() => other.locator(R + '.band').evaluate((el) => el.classList.contains('paused')), 1500));
+  await other.close();
   await page.close();
 });
 

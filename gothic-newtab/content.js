@@ -93,6 +93,16 @@
     .band .unit { display: inline-flex; align-items: center; flex: none; }
     .band .sep { flex: none; margin: 0 28px; }
     .band.paused .run, .band.paused .ghost { opacity: .55; }
+    /* 操作ボタン：マウスを乗せたときだけ、帯の右側に出す（ジャケットには重ねない） */
+    .band .controls { position: absolute; right: 0; top: 0; height: 100%; display: flex; align-items: center; gap: 4px; padding: 0 14px 0 56px;
+      background: linear-gradient(to right, transparent, rgba(20, 20, 20, .94) 44px); opacity: 0; pointer-events: none; transition: opacity .15s; }
+    .band.hover .controls, .band:has(.controls :focus-visible) .controls { opacity: 1; pointer-events: auto; }
+    .band .controls button { width: 34px; height: 34px; display: grid; place-items: center; margin: 0; padding: 0; border: 0; background: none; color: var(--white); cursor: pointer; }
+    .band .controls button:hover:not(:disabled), .band .controls button:focus-visible { background: rgba(255, 255, 255, .14); outline: none; }
+    .band .controls button:disabled { opacity: .35; cursor: default; }
+    .band .controls svg { display: block; width: 20px; height: 20px; }
+    .band .controls path { fill: none; stroke: var(--white); stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
+    .band .note { margin-right: 10px; font: 400 13px/1 var(--mincho); letter-spacing: .06em; color: var(--white); white-space: nowrap; }
     .band.still .run { display: block; overflow: hidden; text-overflow: ellipsis; }
 
     .still, .still * { animation: none !important; }
@@ -176,7 +186,36 @@
   }
   const run = el('span', { className: 'run' });
   const trackLink = el('a', { className: 'track' }, [run]);
-  const band = el('div', { className: 'band', hidden: true }, [el('div', { className: 'edge' }), artLink, brand, trackLink]);
+  // 操作ボタン（細い線のアイコン）
+  const ICONS = {
+    prev: 'M6 5v10M15 5l-7 5 7 5z',
+    next: 'M14 5v10M5 5l7 5-7 5z',
+    play: 'M7 4.5l9 5.5-9 5.5z',
+    pause: 'M7.5 5v10M12.5 5v10',
+  };
+  const lineIcon = (name) => {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 20 20');
+    svg.setAttribute('aria-hidden', 'true');
+    const shape = document.createElementNS(NS, 'path');
+    shape.setAttribute('d', ICONS[name]);
+    svg.append(shape);
+    return svg;
+  };
+  const controlButton = (action, label, icon) => {
+    const button = el('button', { type: 'button', ariaLabel: label, title: label }, [lineIcon(icon)]);
+    button.dataset.action = action;
+    button.addEventListener('click', () => pressControl(action));
+    return button;
+  };
+  const prevButton = controlButton('prev', '前の曲', 'prev');
+  const toggleButton = controlButton('toggle', '一時停止', 'pause');
+  const nextButton = controlButton('next', '次の曲', 'next');
+  const note = el('span', { className: 'note', hidden: true });
+  note.setAttribute('role', 'status');
+  const controls = el('div', { className: 'controls' }, [note, prevButton, toggleButton, nextButton]);
+  const band = el('div', { className: 'band', hidden: true }, [el('div', { className: 'edge' }), artLink, brand, trackLink, controls]);
   const stage = el('div', { className: 'stage' }, [top, buttons, palette, toast, band]);
   root.append(stage);
   let decoSvg = null;
@@ -466,7 +505,30 @@
     else dropGhost();
   }
 
+  // ボタンを押したら、まずここで表示を変える。裏側が Spotify に伝え、失敗したら元に戻して短く知らせる。
+  let serverView = null; // 裏側から届いた最後の内容
+  let noteTimer = 0;
+  function showNote(message) {
+    note.textContent = message;
+    note.hidden = false;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => { note.hidden = true; }, 3500);
+  }
+  async function pressControl(action) {
+    if (!bandView) return;
+    if (action === 'toggle') drawBand({ ...bandView, playing: !bandView.playing });
+    const result = await send({ type: 'spotify-command', action });
+    if (result && result.ok) return;
+    drawBand(serverView);
+    showNote(result && result.error === 'limited' ? '少し待ってからお試しください' : '操作できませんでした');
+  }
+
   function renderBand(view) {
+    serverView = view;
+    drawBand(view);
+  }
+
+  function drawBand(view) {
     bandView = view && /^spotify:(track|episode):[A-Za-z0-9]+$/.test(view.uri || '') ? view : null;
     if (!bandView) { tickerKey = ''; updateBand(); return; }
     for (const link of [artLink, brand, trackLink]) link.href = bandView.uri;
@@ -476,6 +538,15 @@
     const text = sp.tickerText(bandView);
     trackLink.title = text;
     band.classList.toggle('paused', !bandView.playing);
+    const toggleLabel = bandView.playing ? '一時停止' : '再生';
+    if (toggleButton.getAttribute('aria-label') !== toggleLabel) {
+      toggleButton.ariaLabel = toggleButton.title = toggleLabel;
+      toggleButton.replaceChildren(lineIcon(bandView.playing ? 'pause' : 'play'));
+    }
+    const can = bandView.can || {};
+    prevButton.disabled = can.prev === false;
+    toggleButton.disabled = can.toggle === false;
+    nextButton.disabled = can.next === false;
     const changed = text !== tickerKey;
     tickerKey = text;
     const wasHidden = band.hidden;
@@ -484,8 +555,8 @@
     else applyPause();
   }
 
-  band.addEventListener('mouseenter', () => { hovering = true; applyPause(); });
-  band.addEventListener('mouseleave', () => { hovering = false; applyPause(); });
+  band.addEventListener('mouseenter', () => { hovering = true; band.classList.add('hover'); applyPause(); });
+  band.addEventListener('mouseleave', () => { hovering = false; band.classList.remove('hover'); applyPause(); });
 
   // Google の画面の左に縦長の列（サイドバー）があれば、その右端。帯がその中身を隠さないようにする。
   function sidebarRight() {

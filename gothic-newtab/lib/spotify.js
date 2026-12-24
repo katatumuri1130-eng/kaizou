@@ -7,7 +7,8 @@ import './spotify-core.js';
 const core = globalThis.RGSpotifyCore;
 
 // 問い合わせの間隔（ミリ秒）。stale：これだけ取得できない状態が続いたら帯を消す。
-const tuning = { playing: 5000, paused: 10000, idle: 10000, stale: 30000 };
+// fast：操作した直後は、結果を早く映すためにこの間隔で確かめる。hold：操作の結果を、Spotify 側の反映待ちの間たもつ時間。
+const tuning = { playing: 5000, paused: 10000, idle: 10000, stale: 30000, fast: 700, fastFor: 3000, hold: 4000 };
 
 // ---- 認証情報の保管（IndexedDB） ----
 function openDb() {
@@ -196,8 +197,48 @@ async function pollOnce() {
   }
   // 一時的な失敗では前の表示を残す。取得できない状態が続いたら消す。
   if (Date.now() - lastOkAt > tuning.stale) next = null;
+  // 押した直後は、Spotify 側がまだ前の状態を返すことがある。その間は、押した結果のほうを出しておく。
+  if (hold && (Date.now() > hold.until || !next || next.playing === hold.playing)) hold = null;
+  if (hold) next = { ...next, playing: hold.playing };
   setView(next);
-  return next ? (next.playing ? tuning.playing : tuning.paused) : tuning.idle;
+  const delay = next ? (next.playing ? tuning.playing : tuning.paused) : tuning.idle;
+  return Date.now() < fastUntil ? Math.min(delay, tuning.fast) : delay;
+}
+
+// ---- 操作（再生・一時停止・次へ・前へ） ----
+let hold = null; // { playing, until }
+let fastUntil = 0;
+function soon() {
+  fastUntil = Date.now() + tuning.fastFor;
+  if (running || !ports.size) return;
+  clearTimeout(timer);
+  timer = setTimeout(tick, Math.min(tuning.fast, 400));
+}
+
+/** 画面のボタンから呼ばれる。表示を先に変え、失敗したら元に戻す。 */
+async function command(action) {
+  const before = view;
+  if (!before) return { ok: false, error: 'none' };
+  const name = action === 'toggle' ? (before.playing ? 'pause' : 'play') : action;
+  const request = core.commandRequest(name);
+  if (!request || (action === 'toggle' ? !before.can.toggle : !before.can[action])) return { ok: false, error: 'unknown' };
+  const flips = name === 'pause' || name === 'play';
+  if (flips) {
+    hold = { playing: name === 'play', until: Date.now() + tuning.hold };
+    setView({ ...before, playing: hold.playing });
+  }
+  try {
+    const response = await call(request.method, request.path);
+    if (!response.ok) throw fail('failed');
+  } catch (error) {
+    if (flips) {
+      hold = null;
+      if (view) setView({ ...view, playing: before.playing });
+    }
+    return { ok: false, error: error.code === 'limited' ? 'limited' : 'failed' };
+  }
+  soon();
+  return { ok: true };
 }
 
 async function tick() {
@@ -224,5 +265,5 @@ chrome.runtime.onConnect.addListener((port) => {
   kick();
 });
 
-export const spotify = { begin, finish, disconnect, tuning };
+export const spotify = { begin, finish, disconnect, command, tuning };
 globalThis.RGSpotify = spotify;
